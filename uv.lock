@@ -1055,6 +1055,7 @@ dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "ortools" },
+    { name = "sqlalchemy" },
     { name = "taipy" },
 ]
 
@@ -1062,6 +1063,7 @@ dependencies = [
 requires-dist = [
     { name = "numpy", specifier = ">=2.4.6" },
     { name = "ortools", specifier = ">=9.15.6755" },
+    { name = "sqlalchemy", specifier = ">=2.0.30" },
     { name = "taipy", specifier = ">=4.1.1" },
 ]
 
