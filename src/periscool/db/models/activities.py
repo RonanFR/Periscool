@@ -3,7 +3,7 @@ from periscool.db.models.base import Base
 from uuid import UUID, uuid4
 from datetime import date
 
-from sqlalchemy import String, Uuid, Integer, Date, CheckConstraint, func, select, ForeignKey
+from sqlalchemy import String, Uuid, Integer, Date, CheckConstraint, func, select, ForeignKey, ForeignKeyConstraint
 from sqlalchemy.orm import Mapped, mapped_column, Session as DBSession, aliased
 
 
@@ -12,6 +12,13 @@ class Activity(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(100))
+    duration: Mapped[int] = mapped_column(Integer)  # in minutes
+
+
+class ScholarYear(Base):
+    __tablename__ = "scholar_years"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
 
 
 class ScholarPeriod(Base):
@@ -20,21 +27,30 @@ class ScholarPeriod(Base):
         CheckConstraint("id >= 1", name="ck_periods_positive_id"),
     )
 
+    year_id: Mapped[int] = mapped_column(ForeignKey("scholar_years.id"), primary_key=True)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
 
     @classmethod
     def ids_are_contiguous(cls, session: DBSession) -> bool:
-        count, minimum, maximum = session.execute(
-            select(func.count(cls.id), func.min(cls.id), func.max(cls.id))
-        ).one()
-        return count == 0 or (minimum == 1 and maximum == count)
+        invalid = (
+            select(cls.year_id)
+            .group_by(cls.year_id)
+            .having((func.min(cls.id) != 1) | (func.max(cls.id) != func.count(cls.id)))
+        )
+        return not session.scalar(select(invalid.exists()))
 
 
 class ScholarPeriodDate(Base):
     __tablename__ = "scholar_periods_dates"
-    __table_args__ = (CheckConstraint("end_date > start_date", name="ck_period_dates_end_after_start"),)
+    __table_args__ = (
+        CheckConstraint("end_date > start_date", name="ck_period_dates_end_after_start"),
+        ForeignKeyConstraint(
+            ["year_id", "period_id"], ["scholar_periods.year_id", "scholar_periods.id"]
+        ),
+    )
 
-    id: Mapped[int] = mapped_column(ForeignKey("scholar_periods.id"), primary_key=True)
+    year_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    period_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date] = mapped_column(Date)
 
@@ -44,7 +60,10 @@ class ScholarPeriodDate(Base):
         violations = (
             select(1)
             .select_from(cls)
-            .join(previous, previous.id < cls.id)
+            .join(
+                previous,
+                (previous.year_id == cls.year_id) & (previous.period_id < cls.period_id),
+            )
             .where(cls.start_date < previous.end_date)
             .exists()
         )
@@ -55,9 +74,13 @@ class ActivityAvailability(Base):
     # available activities for every scholar period and weekdays (depending on instructors'availability)
     __tablename__ = "activity_availability"
     __table_args__ = (
-        CheckConstraint("weekday IN (0, 1, 3, 4)", name="ck_canteen_weekday"),
+        CheckConstraint("weekday IN (0, 1, 3, 4)", name="ck_activity_availability_weekday"),
+        ForeignKeyConstraint(
+            ["year_id", "period_id"], ["scholar_periods.year_id", "scholar_periods.id"]
+        ),
     )
 
     activity_id: Mapped[UUID] = mapped_column(ForeignKey("activities.id"), primary_key=True)
-    period_id: Mapped[int] = mapped_column(ForeignKey("scholar_periods.id"), primary_key=True)
+    year_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    period_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     weekday: Mapped[int] = mapped_column(Integer, primary_key=True)  # Python weekday convention: Monday=0, Tuesday=1, Thursday=3, Friday=4.

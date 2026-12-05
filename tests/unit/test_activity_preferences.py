@@ -1,0 +1,62 @@
+from uuid import uuid4
+
+import pytest
+from sqlalchemy.exc import IntegrityError
+
+from periscool.db.models.activities import Activity
+from periscool.db.models.students import Student
+from periscool.db.models.wishes import ActivityPreference
+
+
+def test_rankings_are_independent_per_student_and_year(session, school_years):
+    student_id = uuid4()
+    activity_ids = [uuid4() for _ in range(3)]
+    session.add(Student(id=student_id, first_name="A", last_name="B"))
+    session.add_all([
+        Activity(id=activity_id, name="Activity", duration=60)
+        for activity_id in activity_ids
+    ])
+    session.flush()
+    session.add_all([
+        ActivityPreference(student_id=student_id, year_id=2025, activity_id=activity_ids[0], rank=1),
+        ActivityPreference(student_id=student_id, year_id=2025, activity_id=activity_ids[1], rank=2),
+        ActivityPreference(student_id=student_id, year_id=2026, activity_id=activity_ids[1], rank=1),
+        ActivityPreference(student_id=student_id, year_id=2026, activity_id=activity_ids[0], rank=2),
+    ])
+    session.flush()
+    assert ActivityPreference.ranks_are_contiguous(session)
+
+    session.add(ActivityPreference(
+        student_id=student_id, year_id=2026, activity_id=activity_ids[2], rank=4
+    ))
+    session.flush()
+    assert not ActivityPreference.ranks_are_contiguous(session)
+
+
+@pytest.mark.parametrize("violation", ["rank", "activity", "year"])
+def test_preference_constraints_are_year_scoped(session, school_years, violation):
+    student_id = uuid4()
+    activity_ids = [uuid4(), uuid4()]
+    session.add(Student(id=student_id, first_name="A", last_name="B"))
+    session.add_all([
+        Activity(id=activity_id, name="Activity", duration=60)
+        for activity_id in activity_ids
+    ])
+    session.flush()
+    session.add(ActivityPreference(
+        student_id=student_id, year_id=2025, activity_id=activity_ids[0], rank=1
+    ))
+    session.flush()
+
+    invalid = {
+        "rank": (2025, activity_ids[1], 1),
+        "activity": (2025, activity_ids[0], 2),
+        "year": (2027, activity_ids[1], 1),
+    }
+    year_id, activity_id, rank = invalid[violation]
+    with pytest.raises(IntegrityError):
+        with session.begin_nested():
+            session.add(ActivityPreference(
+                student_id=student_id, year_id=year_id, activity_id=activity_id, rank=rank
+            ))
+            session.flush()

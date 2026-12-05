@@ -62,9 +62,12 @@ parent answers.
 
 Imported school records include stable child identifiers, names,
 classes, and baseline canteen attendance by period and weekday.
+Periods are identified by school year and period number together;
+period numbers start at 1 and are contiguous within each year (there 
+are typically 2 or 3 periods each year).
 
 Parent answers include:
-- One activity ranking per child, shared across all periods.
+- One activity ranking per child and school year, shared across that year's periods.
 - Only selected activities; unranked activities are not desired.
 - Availability overrides by period and weekday.
 
