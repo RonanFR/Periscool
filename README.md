@@ -1,2 +1,60 @@
 # Periscool
 Lunchtime &amp; extracurricular activity optimizer for primary schools
+
+## Database setup
+
+PostgreSQL is a separate server: SQLAlchemy defines tables in
+`src/periscool/db/models/`, while `src/periscool/db/session.py` configures
+connections and sessions. Alembic migrations create and update the schema;
+starting the application does not create tables automatically.
+
+1. Install and start PostgreSQL. Create an empty database and a dedicated
+   login role that owns it (using a PostgreSQL administrator account), for
+   example:
+
+   ```sql
+   CREATE ROLE periscool LOGIN;
+   CREATE DATABASE periscool OWNER periscool;
+   ```
+
+   Set a password with `psql`'s `\password periscool`, and configure PostgreSQL
+   authentication as needed. Do not expose PostgreSQL publicly.
+2. Install dependencies with `uv sync`. Supply `DATABASE_URL` securely in
+   your environment or deployment secret manager. Its format is
+   `postgresql+psycopg://USER:PASSWORD@HOST:5432/DATABASE`. URL-encode
+   special characters in the username and password. Do not commit credentials
+   or place real passwords in shell history.
+3. From the repository root, initialize the **empty** database:
+
+   ```sh
+   uv run alembic upgrade head
+   ```
+
+   The initial migration represents the existing ORM models. Do not run it
+   against an existing, independently created schema without planning how to
+   reconcile that schema first.
+
+When models change, generate and review a migration with
+`uv run alembic revision --autogenerate -m "describe change"`, then apply it
+with `uv run alembic upgrade head` as a controlled deployment step. Back up
+the database and test restoration; migrations are not backups.
+
+Application code can create one engine and session factory at startup, and
+use a short-lived transaction for each unit of work:
+
+```python
+from periscool.db.session import create_db_engine, create_session_factory
+
+engine = create_db_engine()
+sessions = create_session_factory(engine)
+
+with sessions.begin() as session:
+    # Read or write ORM objects using session.
+    ...
+
+engine.dispose()  # at application shutdown
+```
+
+The transaction commits on success and rolls back on an exception. Engine
+creation does not itself connect to PostgreSQL; connection errors appear when
+the first connection is acquired.

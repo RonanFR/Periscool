@@ -8,8 +8,10 @@ authors = [
 ]
 requires-python = ">=3.11.13"
 dependencies = [
+    "alembic>=1.13",
     "numpy>=2.4.6",
     "ortools>=9.15.6755",
+    "psycopg[binary]>=3.1",
     "sqlalchemy>=2.0.30",
     "taipy>=4.1.1",
 ]
