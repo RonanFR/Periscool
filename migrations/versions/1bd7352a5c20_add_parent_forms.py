@@ -5,6 +5,7 @@ Revises: ef75d40f5c3b
 Create Date: 2026-12-06 14:50:00.000000
 
 """
+
 from typing import Sequence, Union
 
 from alembic import op
@@ -60,9 +61,7 @@ def upgrade() -> None:
         sa.Column("student_id", sa.Uuid(), nullable=False),
         sa.Column("year_id", sa.Integer(), nullable=False),
         sa.Column("version", sa.Integer(), nullable=False),
-        sa.CheckConstraint(
-            "version >= 0", name="ck_parent_form_revision_non_negative"
-        ),
+        sa.CheckConstraint("version >= 0", name="ck_parent_form_revision_non_negative"),
         sa.ForeignKeyConstraint(["student_id"], ["students.id"]),
         sa.ForeignKeyConstraint(["year_id"], ["scholar_years.id"]),
         sa.PrimaryKeyConstraint("student_id", "year_id"),
@@ -98,9 +97,7 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "revision > 0", name="ck_parent_form_submission_revision_positive"
         ),
-        sa.ForeignKeyConstraint(
-            ["parent_form_link_id"], ["parent_form_links.id"]
-        ),
+        sa.ForeignKeyConstraint(["parent_form_link_id"], ["parent_form_links.id"]),
         sa.ForeignKeyConstraint(["year_id"], ["scholar_years.id"]),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -118,7 +115,5 @@ def downgrade() -> None:
     op.drop_index(
         op.f("ix_parent_form_links_student_id"), table_name="parent_form_links"
     )
-    op.drop_index(
-        "uq_parent_form_links_active_student", table_name="parent_form_links"
-    )
+    op.drop_index("uq_parent_form_links_active_student", table_name="parent_form_links")
     op.drop_table("parent_form_links")

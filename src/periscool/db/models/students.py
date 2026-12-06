@@ -1,9 +1,9 @@
-from periscool.db.models.base import Base
-
 from uuid import UUID, uuid4
 
-from sqlalchemy import String, Uuid, ForeignKey, Integer, Boolean, CheckConstraint
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Integer, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
+
+from periscool.db.models.base import Base
 
 
 class Student(Base):

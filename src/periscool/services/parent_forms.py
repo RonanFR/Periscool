@@ -1,7 +1,7 @@
-from dataclasses import dataclass
-from datetime import timedelta
 import hashlib
 import secrets
+from dataclasses import dataclass
+from datetime import timedelta
 from typing import TypeAlias
 from uuid import UUID
 
@@ -157,9 +157,7 @@ def set_active_parent_form_year(session: Session, year_id: int | None) -> None:
     session.flush()
 
 
-def load_parent_form(
-    session: Session, token: str, year_id: int
-) -> ParentFormData:
+def load_parent_form(session: Session, token: str, year_id: int) -> ParentFormData:
     link = _active_link(session, token)
     student = session.get(Student, link.student_id)
     if student is None:
@@ -264,9 +262,7 @@ def save_parent_form(
 ) -> int:
     link = _active_link(session, token)
     settings = session.scalar(
-        select(ParentFormSettings)
-        .where(ParentFormSettings.id == 1)
-        .with_for_update()
+        select(ParentFormSettings).where(ParentFormSettings.id == 1).with_for_update()
     )
     if settings is None or settings.active_year_id != year_id:
         raise ParentFormYearInactive
@@ -278,15 +274,15 @@ def save_parent_form(
     if session.get(ScholarYear, year_id) is None:
         raise ParentFormValidationError("Choisissez une année scolaire configurée.")
 
-    activity_ids = set(
-        session.scalars(select(Activity.id))
-    )
+    activity_ids = set(session.scalars(select(Activity.id)))
     if set(activity_ranks) - activity_ids:
         raise ParentFormValidationError(
             "Une ou plusieurs activités sélectionnées ne sont pas disponibles."
         )
     ranks = list(activity_ranks.values())
-    if any(rank < 1 for rank in ranks) or sorted(ranks) != list(range(1, len(ranks) + 1)):
+    if any(rank < 1 for rank in ranks) or sorted(ranks) != list(
+        range(1, len(ranks) + 1)
+    ):
         raise ParentFormValidationError(
             "Les rangs doivent être uniques et se suivre à partir de 1."
         )
@@ -386,9 +382,7 @@ def save_parent_form(
                         "weekday": weekday,
                         "available": available,
                     }
-                    for (period_id, weekday), available in sorted(
-                        availability.items()
-                    )
+                    for (period_id, weekday), available in sorted(availability.items())
                 ],
             },
         )

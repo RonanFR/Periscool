@@ -1,10 +1,21 @@
-from periscool.db.models.base import Base
-
-from uuid import UUID, uuid4
 from datetime import date
+from uuid import UUID, uuid4
 
-from sqlalchemy import String, Uuid, Integer, Date, CheckConstraint, func, select, ForeignKey, ForeignKeyConstraint
-from sqlalchemy.orm import Mapped, mapped_column, Session as DBSession, aliased
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    String,
+    Uuid,
+    func,
+    select,
+)
+from sqlalchemy.orm import Mapped, aliased, mapped_column
+from sqlalchemy.orm import Session as DBSession
+
+from periscool.db.models.base import Base
 
 
 class Activity(Base):
@@ -23,11 +34,11 @@ class ScholarYear(Base):
 
 class ScholarPeriod(Base):
     __tablename__ = "scholar_periods"
-    __table_args__ = (
-        CheckConstraint("id >= 1", name="ck_periods_positive_id"),
-    )
+    __table_args__ = (CheckConstraint("id >= 1", name="ck_periods_positive_id"),)
 
-    year_id: Mapped[int] = mapped_column(ForeignKey("scholar_years.id"), primary_key=True)
+    year_id: Mapped[int] = mapped_column(
+        ForeignKey("scholar_years.id"), primary_key=True
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
 
     @classmethod
@@ -43,7 +54,9 @@ class ScholarPeriod(Base):
 class ScholarPeriodDate(Base):
     __tablename__ = "scholar_periods_dates"
     __table_args__ = (
-        CheckConstraint("end_date > start_date", name="ck_period_dates_end_after_start"),
+        CheckConstraint(
+            "end_date > start_date", name="ck_period_dates_end_after_start"
+        ),
         ForeignKeyConstraint(
             ["year_id", "period_id"], ["scholar_periods.year_id", "scholar_periods.id"]
         ),
@@ -62,7 +75,8 @@ class ScholarPeriodDate(Base):
             .select_from(cls)
             .join(
                 previous,
-                (previous.year_id == cls.year_id) & (previous.period_id < cls.period_id),
+                (previous.year_id == cls.year_id)
+                & (previous.period_id < cls.period_id),
             )
             .where(cls.start_date < previous.end_date)
             .exists()
@@ -74,13 +88,19 @@ class ActivityAvailability(Base):
     # available activities for every scholar period and weekdays (depending on instructors'availability)
     __tablename__ = "activity_availability"
     __table_args__ = (
-        CheckConstraint("weekday IN (0, 1, 3, 4)", name="ck_activity_availability_weekday"),
+        CheckConstraint(
+            "weekday IN (0, 1, 3, 4)", name="ck_activity_availability_weekday"
+        ),
         ForeignKeyConstraint(
             ["year_id", "period_id"], ["scholar_periods.year_id", "scholar_periods.id"]
         ),
     )
 
-    activity_id: Mapped[UUID] = mapped_column(ForeignKey("activities.id"), primary_key=True)
+    activity_id: Mapped[UUID] = mapped_column(
+        ForeignKey("activities.id"), primary_key=True
+    )
     year_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     period_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    weekday: Mapped[int] = mapped_column(Integer, primary_key=True)  # Python weekday convention: Monday=0, Tuesday=1, Thursday=3, Friday=4.
+    weekday: Mapped[int] = mapped_column(
+        Integer, primary_key=True
+    )  # Python weekday convention: Monday=0, Tuesday=1, Thursday=3, Friday=4.

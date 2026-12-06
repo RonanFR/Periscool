@@ -134,9 +134,10 @@ def test_parent_form_saves_rankings_and_availability_with_audit():
             assert [(item.activity_id, item.rank) for item in preferences] == [
                 (activity_ids[0], 1)
             ]
-            assert [(item.scholar_period_id, item.weekday, item.available) for item in overrides] == [
-                (1, 0, True)
-            ]
+            assert [
+                (item.scholar_period_id, item.weekday, item.available)
+                for item in overrides
+            ] == [(1, 0, True)]
             assert audit is not None and audit.revision == 1
             assert audit.answers["activity_ranks"] == [
                 {"activity_id": str(activity_ids[0]), "rank": 1}
@@ -194,7 +195,7 @@ def test_stale_submission_is_rejected_and_links_can_be_revoked():
 
 
 def test_parent_editing_is_server_enforced():
-    engine, sessions, student_id, activity_ids, token = create_form_app()
+    engine, sessions, _, activity_ids, token = create_form_app()
     try:
         with sessions.begin() as session:
             set_parent_editing_enabled(session, False)
@@ -202,7 +203,10 @@ def test_parent_editing_is_server_enforced():
         with TestClient(create_app(sessions)) as client:
             page = client.get(f"/parent/2025/{token}")
             assert page.status_code == 200
-            assert "saisie des réponses par les parents est actuellement fermée" in page.text
+            assert (
+                "saisie des réponses par les parents est actuellement fermée"
+                in page.text
+            )
             assert 'name="_csrf"' not in page.text
             response = client.post(
                 f"/parent/2025/{token}",

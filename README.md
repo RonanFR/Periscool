@@ -1,6 +1,27 @@
 # Periscool
 Lunchtime &amp; extracurricular activity optimizer for primary schools
 
+## Development commands
+
+Run `make` or `make help` to list the available commands. They require GNU
+Make and [uv](https://docs.astral.sh/uv/), and are grouped under `make/`.
+
+- `make setup` installs the project and development dependencies.
+- `make test` runs the tests; pass options with, for example,
+  `make test PYTEST_ARGS="tests/unit -q"`.
+- `make lint` checks Python code with Ruff; `make lint-fix` applies available
+  safe lint fixes. `make format-check` checks formatting without changing files,
+  while `make format` applies formatting. Review changes made by fix commands.
+- `make type-check` runs mypy on `src`, `tests`, and `migrations`. With mypy's
+  defaults, fully unannotated function bodies are not type-checked.
+- `make check` runs the lint, formatting, and type checks and the tests. The
+  existing code does not yet pass all Ruff checks, so these checks can report
+  pre-existing issues.
+- `make db-upgrade` applies migrations, `make db-current` shows the current
+  database revision, and `make db-history` lists migration history. Set
+  `DATABASE_URL` as described below before commands that connect to the database.
+- `make run` starts the parent-form server with the options shown below.
+
 ## Database setup
 
 PostgreSQL is a separate server: SQLAlchemy defines tables in

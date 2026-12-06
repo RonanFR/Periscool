@@ -10,7 +10,6 @@ from periscool.db.models.activities import ScholarYear
 from periscool.db.models.base import Base
 from periscool.db.session import create_db_engine, create_session_factory
 
-
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -34,11 +33,10 @@ def test_migration_and_transaction_lifecycle(tmp_path, monkeypatch):
         sessions = create_session_factory(engine)
         with sessions.begin() as session:
             session.add(ScholarYear(id=2025))
-        with pytest.raises(ValueError, match="abort"):
-            with sessions.begin() as session:
-                session.add(ScholarYear(id=2026))
-                session.flush()
-                raise ValueError("abort")
+        with pytest.raises(ValueError, match="abort"), sessions.begin() as session:
+            session.add(ScholarYear(id=2026))
+            session.flush()
+            raise ValueError("abort")
         with sessions() as session:
             assert session.get(ScholarYear, 2025) is not None
             assert session.get(ScholarYear, 2026) is None

@@ -1,15 +1,27 @@
-from periscool.db.models.base import Base
-
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, ForeignKeyConstraint, Integer, Boolean, CheckConstraint, UniqueConstraint, func, select, text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    UniqueConstraint,
+    func,
+    select,
+    text,
+)
 from sqlalchemy.orm import Mapped, Session, mapped_column
+
+from periscool.db.models.base import Base
 
 
 class ActivityPreference(Base):
     __tablename__ = "activity_preferences"
     __table_args__ = (
-        UniqueConstraint("student_id", "year_id", "rank", name="uq_student_activity_rank"),
+        UniqueConstraint(
+            "student_id", "year_id", "rank", name="uq_student_activity_rank"
+        ),
         CheckConstraint("rank > 0", name="ck_activity_rank_positive"),
     )
 

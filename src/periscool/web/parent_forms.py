@@ -1,7 +1,7 @@
+import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-import re
 from urllib.parse import parse_qs
 from uuid import UUID
 
@@ -165,9 +165,7 @@ def create_app(
 def _required_single(fields: dict[str, list[str]], name: str) -> str:
     values = fields.get(name, [])
     if len(values) != 1:
-        raise ParentFormValidationError(
-            f"Fournissez une seule valeur pour « {name} »."
-        )
+        raise ParentFormValidationError(f"Fournissez une seule valeur pour « {name} ».")
     return values[0]
 
 

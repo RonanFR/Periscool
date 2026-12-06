@@ -1,14 +1,14 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
     Integer,
-    JSON,
     String,
     text,
 )
@@ -18,7 +18,7 @@ from periscool.db.models.base import Base
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class ParentFormLink(Base):
@@ -36,7 +36,9 @@ class ParentFormLink(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     student_id: Mapped[UUID] = mapped_column(ForeignKey("students.id"), index=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -84,7 +86,9 @@ class ParentFormCsrfToken(Base):
 class ParentFormSubmission(Base):
     __tablename__ = "parent_form_submissions"
     __table_args__ = (
-        CheckConstraint("revision > 0", name="ck_parent_form_submission_revision_positive"),
+        CheckConstraint(
+            "revision > 0", name="ck_parent_form_submission_revision_positive"
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -93,5 +97,7 @@ class ParentFormSubmission(Base):
     )
     year_id: Mapped[int] = mapped_column(ForeignKey("scholar_years.id"))
     revision: Mapped[int] = mapped_column(Integer)
-    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    submitted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
     answers: Mapped[dict[str, object]] = mapped_column(JSON)
