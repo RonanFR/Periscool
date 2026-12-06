@@ -58,3 +58,23 @@ engine.dispose()  # at application shutdown
 The transaction commits on success and rolls back on an exception. Engine
 creation does not itself connect to PostgreSQL; connection errors appear when
 the first connection is acquired.
+
+## Parent form
+
+The initial parent form is served by FastAPI and Jinja2. Apply database
+migrations before starting it:
+
+```sh
+uv run alembic upgrade head
+uv run uvicorn periscool.web.parent_forms:app --host 0.0.0.0 --no-access-log
+```
+
+Parent links use `/parent/{active_school_year}/{private_token}`. Only the
+school year set with `set_active_parent_form_year()` in
+`periscool.services.parent_forms` is accessible; the form does not let parents
+switch years. The parent editing switch is closed by default. Private links
+are generated and revoked through the same service; the authenticated
+administrator interface for managing links, the active year, and the editing
+switch is not implemented yet. Until activity eligibility is modeled, the
+form displays all configured activities. Configure the reverse proxy not to
+record parent-link paths, which contain bearer credentials.

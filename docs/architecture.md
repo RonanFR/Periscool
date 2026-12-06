@@ -93,6 +93,12 @@ Enforce editing permissions and eligibility on the server. Detect
 stale submissions to prevent silent overwrites, and record who changed
 answers and when.
 
+For the first parent-form increment, the school year is embedded in the
+private URL. Only the year activated by an administrator is accessible;
+changing the active year invalidates access through the previous year's
+URLs. All configured activities are shown until per-student activity
+eligibility is modeled.
+
 ## Security and operations
 
 Private links are bearer credentials: anyone possessing a link can
@@ -100,6 +106,8 @@ access its form.
 
 Use unguessable, revocable tokens; store token hashes rather than raw
 tokens. Avoid recording tokens in application and proxy logs.
+Redact parent-link paths in reverse-proxy logs as well as application
+access logs.
 
 Require authenticated administrative access and authenticated
 Taipy-to-API requests. Internal networking is not authorization.

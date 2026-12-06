@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Préférences d’activités</title>
+  </head>
+  <body>
+    <main>
+      <h1>Préférences d’activités pour {{ form.student_name }} (année scolaire {{ form.year_id }})</h1>
+
+      {% if saved %}
+        <p role="status">Vos réponses ont été enregistrées.</p>
+      {% endif %}
+      {% if error %}
+        <p role="alert">{{ error }}</p>
+      {% endif %}
+
+      {% if form.editing_enabled %}
+        <form method="post" action="/parent/{{ form.year_id }}/{{ token }}">
+          <input type="hidden" name="version" value="{{ form.version }}">
+          <input type="hidden" name="_csrf" value="{{ form.csrf_token }}">
+
+          <fieldset>
+            <legend>Classez les activités</legend>
+            <p>Attribuez un rang aux activités souhaitées. Laissez sans classement celles qui ne vous intéressent pas.</p>
+            {% for activity in form.activities %}
+              <label for="rank-{{ activity.id }}">{{ activity.name }}</label>
+              <select id="rank-{{ activity.id }}" name="rank_{{ activity.id }}">
+                <option value="" {% if activity.rank is none %}selected{% endif %}>Non souhaitée</option>
+                {% for rank in range(1, form.activities|length + 1) %}
+                  <option value="{{ rank }}" {% if activity.rank == rank %}selected{% endif %}>{{ rank }}</option>
+                {% endfor %}
+              </select>
+            {% else %}
+              <p>Aucune activité n’est configurée pour le moment.</p>
+            {% endfor %}
+          </fieldset>
+
+          <fieldset>
+            <legend>Disponibilités par période et jour de la semaine</legend>
+            <p>Choisissez « Conserver la présence habituelle » pour ne pas modifier la valeur enregistrée.</p>
+            {% for cell in form.availability_cells %}
+              <label for="availability-{{ cell.period_id }}-{{ cell.weekday }}">
+                Période {{ cell.period_id }}, {{ cell.weekday_name }}
+                ({{ cell.baseline_label }})
+              </label>
+              <select
+                id="availability-{{ cell.period_id }}-{{ cell.weekday }}"
+                name="availability_{{ cell.period_id }}_{{ cell.weekday }}"
+              >
+                <option value="inherit" {% if cell.form_value == "inherit" %}selected{% endif %}>Conserver la présence habituelle</option>
+                <option value="available" {% if cell.form_value == "available" %}selected{% endif %}>Disponible</option>
+                <option value="unavailable" {% if cell.form_value == "unavailable" %}selected{% endif %}>Indisponible</option>
+              </select>
+            {% else %}
+              <p>Aucune période n’est configurée pour cette année scolaire.</p>
+            {% endfor %}
+          </fieldset>
+
+          <button type="submit">Enregistrer mes réponses</button>
+        </form>
+      {% else %}
+        <p>La saisie des réponses par les parents est actuellement fermée. Voici les réponses enregistrées.</p>
+        <h2>Classement des activités</h2>
+        <ol>
+          {% for activity in form.activities if activity.rank is not none %}
+            <li>{{ activity.name }}</li>
+          {% else %}
+            <li>Aucune activité n’a été sélectionnée.</li>
+          {% endfor %}
+        </ol>
+        <h2>Modifications des disponibilités</h2>
+        <ul>
+          {% for cell in form.availability_cells if cell.override is not none %}
+            <li>Période {{ cell.period_id }}, {{ cell.weekday_name }} :
+              {% if cell.override %}Disponible{% else %}Indisponible{% endif %}
+            </li>
+          {% else %}
+            <li>Aucune modification : la présence habituelle s’applique.</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </main>
+  </body>
+</html>
