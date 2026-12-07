@@ -4,16 +4,54 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Choix d’activités</title>
+    <style>
+      :root { color-scheme: light; font-family: system-ui, sans-serif; color: #17243b; background: #f3f6fa; }
+      * { box-sizing: border-box; }
+      body { margin: 0; line-height: 1.5; }
+      main { max-width: 62rem; margin: auto; padding: 1rem; }
+      h1 { font-size: clamp(1.35rem, 4vw, 2rem); }
+      fieldset { min-width: 0; margin: 1.5rem 0; padding: 1rem; border: 1px solid #cad4e1; border-radius: .75rem; background: white; }
+      legend { padding: 0 .4rem; font-size: 1.2rem; font-weight: 700; }
+      button, select { font: inherit; min-height: 2.75rem; }
+      button { padding: .5rem .85rem; border: 1px solid #38577d; border-radius: .4rem; color: #173a64; background: white; cursor: pointer; }
+      button:hover:not(:disabled) { background: #e8f0fa; }
+      button:disabled { opacity: .5; cursor: default; }
+      button:focus-visible, select:focus-visible, input:focus-visible + span { outline: 3px solid #c66d00; outline-offset: 2px; }
+      .primary { color: white; background: #174e87; border-color: #174e87; font-weight: 700; }
+      .primary:hover:not(:disabled) { background: #123d69; }
+      .notice { padding: .75rem; border-radius: .4rem; background: #e7eef7; }
+      [role="alert"] { color: #842626; background: #fff0ef; }
+      .activity-add { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+      .activity-add label { flex-basis: 100%; }
+      .activity-add select { flex: 1 1 12rem; max-width: 100%; padding: .4rem; }
+      .ranking { list-style: none; padding: 0; }
+      .ranking li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; padding: .7rem; border: 1px solid #d5deea; border-radius: .5rem; }
+      .activity-name { flex: 1 1 12rem; overflow-wrap: anywhere; font-weight: 600; }
+      .activity-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+      .period { margin-top: 1.25rem; }
+      .period h3 { margin-bottom: .5rem; }
+      .availability-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .75rem; }
+      .availability-day { margin: 0; padding: .75rem; border: 1px solid #d5deea; border-radius: .5rem; }
+      .availability-day legend { font-size: 1rem; text-transform: capitalize; }
+      .default-label { margin: 0 0 .6rem; color: #4b5c71; font-size: .9rem; }
+      .availability-options { display: flex; flex-wrap: wrap; gap: .4rem; }
+      .availability-options label { flex: 1 1 6rem; cursor: pointer; }
+      .availability-options input { position: absolute; opacity: 0; }
+      .availability-options span { display: block; min-height: 2.75rem; padding: .55rem; text-align: center; border: 1px solid #71839a; border-radius: .4rem; }
+      .availability-options input:checked + span { color: white; background: #174e87; border-color: #174e87; font-weight: 700; }
+      .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+      [hidden] { display: none !important; }
+    </style>
   </head>
   <body>
     <main>
-      <h1>Choix d’activités pour {{ form.student_name }} (année scolaire {{ form.year_id }})</h1>
+      <h1>Choix d’activités extrascolaires pour {{ form.student_name }} (année scolaire {{ form.year_id }})</h1>
 
       {% if saved %}
-        <p role="status">Vos réponses ont été enregistrées.</p>
+        <p role="status" class="notice">Vos réponses ont été enregistrées.</p>
       {% endif %}
       {% if error %}
-        <p role="alert">{{ error }}</p>
+        <p role="alert" class="notice">{{ error }}</p>
       {% endif %}
 
       {% if form.editing_enabled %}
@@ -23,61 +61,207 @@
 
           <fieldset>
             <legend>Classez les activités</legend>
-            <p>Attribuez un rang aux activités souhaitées. Laissez sans classement celles qui ne vous intéressent pas.</p>
-            {% for activity in form.activities %}
-              <label for="rank-{{ activity.id }}">{{ activity.name }}</label>
-              <select id="rank-{{ activity.id }}" name="rank_{{ activity.id }}">
-                <option value="" {% if activity.rank is none %}selected{% endif %}>Non souhaitée</option>
-                {% for rank in range(1, form.activities|length + 1) %}
-                  <option value="{{ rank }}" {% if activity.rank == rank %}selected{% endif %}>{{ rank }}</option>
-                {% endfor %}
-              </select>
-            {% else %}
-              <p>Aucune activité n’est configurée pour le moment.</p>
-            {% endfor %}
+            <p>Ajoutez les activités souhaitées, puis placez votre préférée en premier.</p>
+            <p id="ranking-unavailable" class="notice">Activez JavaScript pour modifier le classement. Vos choix enregistrés sont conservés.</p>
+            <div id="ranking-controls" hidden>
+              <div class="activity-add">
+                <label for="activity-choice">Activité à ajouter</label>
+                <select id="activity-choice">
+                  {% for activity in form.activities if activity.rank is none %}
+                    <option value="{{ activity.id }}">{{ activity.name }}</option>
+                  {% endfor %}
+                </select>
+                <button type="button" id="activity-add">Ajouter</button>
+              </div>
+            </div>
+            <p id="ranking-empty" {% if form.activities|selectattr('rank', 'ne', none)|list %}hidden{% endif %}>Aucune activité sélectionnée.</p>
+            <ol id="ranking" class="ranking">
+              {% for activity in form.activities|selectattr('rank', 'ne', none)|sort(attribute='rank') %}
+                <li data-id="{{ activity.id }}">
+                  <span class="activity-name"><span class="rank-number">{{ activity.rank }}</span>. <span class="name">{{ activity.name }}</span></span>
+                  <input type="hidden" name="rank_{{ activity.id }}" value="{{ activity.rank }}">
+                  <span class="activity-actions" hidden>
+                    <button type="button" data-action="up">Monter</button>
+                    <button type="button" data-action="down">Descendre</button>
+                    <button type="button" data-action="remove">Retirer</button>
+                  </span>
+                </li>
+              {% endfor %}
+            </ol>
+            <button type="button" id="activity-clear" hidden>Retirer toutes les activités</button>
+            <p id="ranking-status" class="sr-only" role="status" aria-live="polite"></p>
+            <template id="ranking-item">
+              <li>
+                <span class="activity-name"><span class="rank-number"></span>. <span class="name"></span></span>
+                <input type="hidden">
+                <span class="activity-actions">
+                  <button type="button" data-action="up">Monter</button>
+                  <button type="button" data-action="down">Descendre</button>
+                  <button type="button" data-action="remove">Retirer</button>
+                </span>
+              </li>
+            </template>
           </fieldset>
 
           <fieldset>
-            <legend>Disponibilités par période et jour de la semaine</legend>
-            <p>Choisissez « Conserver la présence habituelle » pour ne pas modifier la valeur enregistrée.</p>
-            {% for cell in form.availability_cells %}
-              <label for="availability-{{ cell.period_id }}-{{ cell.weekday }}">
-                Période {{ cell.period_id }}, {{ cell.weekday_name }}
-                ({{ cell.baseline_label }})
-              </label>
-              <select
-                id="availability-{{ cell.period_id }}-{{ cell.weekday }}"
-                name="availability_{{ cell.period_id }}_{{ cell.weekday }}"
-              >
-                <option value="inherit" {% if cell.form_value == "inherit" %}selected{% endif %}>Conserver la présence habituelle</option>
-                <option value="available" {% if cell.form_value == "available" %}selected{% endif %}>Disponible</option>
-                <option value="unavailable" {% if cell.form_value == "unavailable" %}selected{% endif %}>Indisponible</option>
-              </select>
+            <legend>Disponibilités</legend>
+            <p>Pour chaque période et chaque jour, choisissez si l’enfant est disponible. La disponibilité par défaut reste indiquée.</p>
+            {% for period in form.periods %}
+              <section class="period" aria-labelledby="period-{{ period.id }}">
+                <h3 id="period-{{ period.id }}">Période {{ period.id }}</h3>
+                <div class="availability-grid">
+                  {% for cell in form.availability_cells if cell.period_id == period.id %}
+                    <fieldset class="availability-day">
+                      <legend>{{ cell.weekday_name }}</legend>
+                      <p class="default-label">Par défaut : {{ cell.baseline_label }}</p>
+                      <div class="availability-options">
+                        {% for available, value, label in [(true, 'available', 'Disponible'), (false, 'unavailable', 'Indisponible')] %}
+                          <label>
+                            <input type="radio"
+                              name="availability_{{ cell.period_id }}_{{ cell.weekday }}"
+                              value="{% if available == cell.default_available and cell.override != available %}inherit{% else %}{{ value }}{% endif %}"
+                              {% if available == cell.default_available %}data-default{% endif %}
+                              {% if cell.available == available %}checked{% endif %}>
+                            <span>{{ label }}</span>
+                          </label>
+                        {% endfor %}
+                      </div>
+                    </fieldset>
+                  {% endfor %}
+                </div>
+              </section>
             {% else %}
               <p>Aucune période n’est configurée pour cette année scolaire.</p>
             {% endfor %}
+            <p><button type="button" id="availability-reset" hidden>Rétablir toutes les disponibilités par défaut</button></p>
           </fieldset>
 
-          <button type="submit">Enregistrer mes réponses</button>
+          <button type="submit" class="primary">Enregistrer mes réponses</button>
         </form>
+        <script>
+          (() => {
+            const ranking = document.getElementById("ranking");
+            const choices = document.getElementById("activity-choice");
+            const add = document.getElementById("activity-add");
+            const clear = document.getElementById("activity-clear");
+            const status = document.getElementById("ranking-status");
+            const empty = document.getElementById("ranking-empty");
+            const itemTemplate = document.getElementById("ranking-item");
+
+            function updateRanking() {
+              const items = [...ranking.children];
+              items.forEach((item, index) => {
+                const name = item.querySelector(".name").textContent;
+                item.querySelector(".rank-number").textContent = index + 1;
+                item.querySelector("input").value = index + 1;
+                const up = item.querySelector('[data-action="up"]');
+                const down = item.querySelector('[data-action="down"]');
+                const remove = item.querySelector('[data-action="remove"]');
+                up.disabled = index === 0;
+                down.disabled = index === items.length - 1;
+                up.setAttribute("aria-label", `Monter ${name}`);
+                down.setAttribute("aria-label", `Descendre ${name}`);
+                remove.setAttribute("aria-label", `Retirer ${name}`);
+                item.querySelector(".activity-actions").hidden = false;
+              });
+              empty.hidden = items.length > 0;
+              clear.disabled = items.length === 0;
+              add.disabled = choices.options.length === 0;
+              choices.disabled = choices.options.length === 0;
+            }
+
+            function returnChoice(item) {
+              choices.add(new Option(item.querySelector(".name").textContent, item.dataset.id));
+              const options = [...choices.options].sort((a, b) => a.text.localeCompare(b.text, "fr"));
+              choices.replaceChildren(...options);
+            }
+
+            add.addEventListener("click", () => {
+              const option = choices.selectedOptions[0];
+              if (!option) return;
+              const item = itemTemplate.content.firstElementChild.cloneNode(true);
+              item.dataset.id = option.value;
+              item.querySelector(".name").textContent = option.text;
+              item.querySelector("input").name = `rank_${option.value}`;
+              ranking.append(item);
+              status.textContent = `${option.text} ajoutée au classement.`;
+              option.remove();
+              updateRanking();
+              item.querySelector('[data-action="remove"]').focus();
+            });
+
+            ranking.addEventListener("click", (event) => {
+              const button = event.target.closest("button[data-action]");
+              if (!button) return;
+              const item = button.closest("li");
+              const name = item.querySelector(".name").textContent;
+              if (button.dataset.action === "remove") {
+                returnChoice(item);
+                item.remove();
+                updateRanking();
+                choices.focus();
+                status.textContent = `${name} retirée du classement.`;
+                return;
+              }
+              if (button.dataset.action === "up" && item.previousElementSibling) {
+                ranking.insertBefore(item, item.previousElementSibling);
+              } else if (button.dataset.action === "down" && item.nextElementSibling) {
+                ranking.insertBefore(item.nextElementSibling, item);
+              }
+              updateRanking();
+              if (button.disabled) item.querySelector('[data-action="remove"]').focus();
+              status.textContent = `${name}, position ${item.querySelector(".rank-number").textContent}.`;
+            });
+
+            clear.addEventListener("click", () => {
+              [...ranking.children].forEach((item) => {
+                returnChoice(item);
+                item.remove();
+              });
+              updateRanking();
+              choices.focus();
+              status.textContent = "Toutes les activités ont été retirées.";
+            });
+
+            const reset = document.getElementById("availability-reset");
+            reset.addEventListener("click", () => {
+              document.querySelectorAll(".availability-day input[data-default]").forEach((input) => {
+                input.value = "inherit";
+                input.checked = true;
+              });
+            });
+
+            updateRanking();
+            document.getElementById("ranking-controls").hidden = false;
+            document.getElementById("ranking-unavailable").hidden = true;
+            clear.hidden = false;
+            reset.hidden = false;
+          })();
+        </script>
       {% else %}
         <p>La saisie des réponses par les parents est actuellement fermée. Voici les réponses enregistrées.</p>
         <h2>Classement des activités</h2>
         <ol>
-          {% for activity in form.activities if activity.rank is not none %}
+          {% for activity in form.activities|selectattr('rank', 'ne', none)|sort(attribute='rank') %}
             <li>{{ activity.name }}</li>
           {% else %}
             <li>Aucune activité n’a été sélectionnée.</li>
           {% endfor %}
         </ol>
-        <h2>Modifications des disponibilités</h2>
+        <h2>Disponibilités</h2>
         <ul>
-          {% for cell in form.availability_cells if cell.override is not none %}
-            <li>Période {{ cell.period_id }}, {{ cell.weekday_name }} :
-              {% if cell.override %}Disponible{% else %}Indisponible{% endif %}
+          {% for period in form.periods %}
+            {% set days = form.availability_cells|selectattr('period_id', 'equalto', period.id)|selectattr('available')|map(attribute='weekday_name')|list %}
+            <li>Période {{ period.id }}
+              {% if period.start_date is not none and period.end_date is not none %}
+                ({{ period.start_date.strftime('%d/%m/%Y') }} - {{ period.end_date.strftime('%d/%m/%Y') }})
+              {% else %}
+                (dates non renseignées)
+              {% endif %} :
+              {{ days|join(', ') if days else 'Aucun jour disponible' }}
             </li>
           {% else %}
-            <li>Aucune modification : la présence habituelle s’applique.</li>
+            <li>Aucune période n’est configurée pour cette année scolaire.</li>
           {% endfor %}
         </ul>
       {% endif %}

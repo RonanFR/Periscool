@@ -1,14 +1,19 @@
 import hashlib
 import secrets
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import TypeAlias
 from uuid import UUID
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from periscool.db.models.activities import Activity, ScholarPeriod, ScholarYear
+from periscool.db.models.activities import (
+    Activity,
+    ScholarPeriod,
+    ScholarPeriodDate,
+    ScholarYear,
+)
 from periscool.db.models.student_answers import ActivityPreference, WeekdayAvailability
 from periscool.db.models.student_forms import (
     StudentFormCsrfToken,
@@ -53,12 +58,27 @@ class ActivityChoice:
 
 
 @dataclass(frozen=True)
+class PeriodDetails:
+    id: int
+    start_date: date | None
+    end_date: date | None
+
+
+@dataclass(frozen=True)
 class AvailabilityCell:
     period_id: int
     weekday: int
     weekday_name: str
     override: AvailabilityValue
     school_baseline: bool | None
+
+    @property
+    def default_available(self) -> bool:
+        return self.school_baseline if self.school_baseline is not None else True
+
+    @property
+    def available(self) -> bool:
+        return self.override if self.override is not None else self.default_available
 
     @property
     def form_value(self) -> str:
@@ -69,12 +89,8 @@ class AvailabilityCell:
     @property
     def baseline_label(self) -> str:
         if self.school_baseline is None:
-            return "Aucune présence habituelle enregistrée"
-        return (
-            "Présence habituelle : oui"
-            if self.school_baseline
-            else "Présence habituelle : non"
-        )
+            return "Disponible (par défaut, aucune présence scolaire renseignée)"
+        return "Disponible" if self.school_baseline else "Indisponible"
 
 
 @dataclass(frozen=True)
@@ -83,7 +99,7 @@ class StudentFormData:
     year_id: int
     version: int
     activities: list[ActivityChoice]
-    periods: list[int]
+    periods: list[PeriodDetails]
     availability_cells: list[AvailabilityCell]
     editing_enabled: bool
     csrf_token: str | None
@@ -185,7 +201,7 @@ def load_student_form(session: Session, token: str) -> StudentFormData:
         session.flush()
 
     activities: list[ActivityChoice] = []
-    periods: list[int] = []
+    periods: list[PeriodDetails] = []
     availability_cells: list[AvailabilityCell] = []
 
     ranks = {
@@ -204,13 +220,23 @@ def load_student_form(session: Session, token: str) -> StudentFormData:
         )
     ]
 
-    periods = list(
-        session.scalars(
-            select(ScholarPeriod.id)
+    periods = [
+        PeriodDetails(period_id, start_date, end_date)
+        for period_id, start_date, end_date in session.execute(
+            select(
+                ScholarPeriod.id,
+                ScholarPeriodDate.start_date,
+                ScholarPeriodDate.end_date,
+            )
+            .outerjoin(
+                ScholarPeriodDate,
+                (ScholarPeriodDate.year_id == ScholarPeriod.year_id)
+                & (ScholarPeriodDate.period_id == ScholarPeriod.id),
+            )
             .where(ScholarPeriod.year_id == year_id)
             .order_by(ScholarPeriod.id)
         )
-    )
+    ]
     overrides = {
         (row.scholar_period_id, row.weekday): row.available
         for row in session.scalars(
@@ -230,13 +256,13 @@ def load_student_form(session: Session, token: str) -> StudentFormData:
     }
     availability_cells = [
         AvailabilityCell(
-            period_id=period_id,
+            period_id=period.id,
             weekday=weekday,
             weekday_name=weekday_name,
-            override=overrides.get((period_id, weekday)),
+            override=overrides.get((period.id, weekday)),
             school_baseline=baselines.get(weekday),
         )
-        for period_id in periods
+        for period in periods
         for weekday, weekday_name in WEEKDAYS
     ]
 

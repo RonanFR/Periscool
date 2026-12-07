@@ -1,5 +1,7 @@
 import hashlib
 import re
+from datetime import date
+from html.parser import HTMLParser
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -10,7 +12,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from periscool.db.models.activities import Activity, ScholarPeriod, ScholarYear
+from periscool.db.models.activities import (
+    Activity,
+    ScholarPeriod,
+    ScholarPeriodDate,
+    ScholarYear,
+)
 from periscool.db.models.base import Base
 from periscool.db.models.school import SchoolSettings
 from periscool.db.models.student_answers import ActivityPreference, WeekdayAvailability
@@ -29,6 +36,7 @@ from periscool.services.school_settings import (
 from periscool.services.student_forms import (
     StudentFormYearInactive,
     create_student_form_link,
+    load_student_form,
     revoke_student_form_link,
     set_form_editing_enabled,
 )
@@ -75,6 +83,126 @@ def csrf_from(html: str) -> str:
     match = re.search(r'name="_csrf" value="([^"]+)"', html)
     assert match is not None
     return match.group(1)
+
+
+class FormInputs(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.values = {}
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag != "input" or "name" not in attrs:
+            return
+        if attrs.get("type") == "hidden" or (
+            attrs.get("type") == "radio" and "checked" in attrs
+        ):
+            self.values[attrs["name"]] = attrs.get("value", "")
+
+
+def test_availability_defaults_and_unchanged_submission():
+    engine, sessions, student_id, _, token = create_form_app()
+    try:
+        with sessions.begin() as session:
+            session.add_all(
+                [
+                    ScholarPeriod(year_id=2025, id=2),
+                    CanteenAttendance(
+                        student_id=student_id, weekday=1, attending=False
+                    ),
+                    WeekdayAvailability(
+                        student_id=student_id,
+                        year_id=2025,
+                        scholar_period_id=1,
+                        weekday=0,
+                        available=True,
+                    ),
+                    WeekdayAvailability(
+                        student_id=student_id,
+                        year_id=2025,
+                        scholar_period_id=1,
+                        weekday=3,
+                        available=False,
+                    ),
+                ]
+            )
+            session.flush()
+            form = load_student_form(session, token)
+            cells = {
+                (cell.period_id, cell.weekday): cell for cell in form.availability_cells
+            }
+            assert cells[1, 0].available and cells[1, 0].override is True
+            assert not cells[1, 1].available and cells[1, 1].override is None
+            assert cells[1, 3].default_available and not cells[1, 3].available
+            assert cells[2, 3].available and cells[2, 3].override is None
+
+        with TestClient(create_app(sessions)) as client:
+            page = client.get(f"/forms/{token}")
+            inputs = FormInputs()
+            inputs.feed(page.text)
+            assert inputs.values["availability_1_0"] == "available"
+            assert inputs.values["availability_1_1"] == "inherit"
+            assert inputs.values["availability_1_3"] == "unavailable"
+            assert inputs.values["availability_2_3"] == "inherit"
+            assert "aucune présence scolaire renseignée" in page.text
+            response = client.post(
+                f"/forms/{token}",
+                content=urlencode(inputs.values),
+                headers={"content-type": "application/x-www-form-urlencoded"},
+                follow_redirects=False,
+            )
+            assert response.status_code == 303
+
+        with sessions.begin() as session:
+            overrides = list(session.scalars(select(WeekdayAvailability)))
+            assert {
+                (row.scholar_period_id, row.weekday, row.available) for row in overrides
+            } == {
+                (1, 0, True),
+                (1, 3, False),
+            }
+            session.add(
+                CanteenAttendance(student_id=student_id, weekday=3, attending=False)
+            )
+            session.get(CanteenAttendance, (student_id, 0)).attending = False
+            session.flush()
+            form = load_student_form(session, token)
+            cells = {
+                (cell.period_id, cell.weekday): cell for cell in form.availability_cells
+            }
+            assert cells[
+                1, 0
+            ].available  # An explicit matching override stays explicit.
+            assert not cells[2, 0].available
+            assert not cells[2, 3].available
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("ranks", [(1, 1), (2, 3)])
+def test_invalid_activity_ranks_are_rejected(ranks):
+    engine, sessions, _, activity_ids, token = create_form_app()
+    try:
+        with TestClient(create_app(sessions)) as client:
+            page = client.get(f"/forms/{token}")
+            response = client.post(
+                f"/forms/{token}",
+                content=urlencode(
+                    {
+                        "version": "0",
+                        "_csrf": csrf_from(page.text),
+                        f"rank_{activity_ids[0]}": str(ranks[0]),
+                        f"rank_{activity_ids[1]}": str(ranks[1]),
+                    }
+                ),
+                headers={"content-type": "application/x-www-form-urlencoded"},
+            )
+            assert response.status_code == 422
+            assert "Les rangs doivent être uniques" in response.text
+        with sessions.begin() as session:
+            assert list(session.scalars(select(ActivityPreference))) == []
+    finally:
+        engine.dispose()
 
 
 def test_student_form_saves_rankings_and_availability():
@@ -274,6 +402,79 @@ def test_form_editing_is_server_enforced():
                 headers={"content-type": "application/x-www-form-urlencoded"},
             )
             assert response.status_code == 403
+    finally:
+        engine.dispose()
+
+
+def test_read_only_availability_summary_groups_available_days_by_period():
+    engine, sessions, student_id, _, token = create_form_app()
+    try:
+        with sessions.begin() as session:
+            session.add_all(
+                [
+                    ScholarPeriod(year_id=2025, id=2),
+                    ScholarPeriod(year_id=2025, id=3),
+                    ScholarPeriodDate(
+                        year_id=2025,
+                        period_id=1,
+                        start_date=date(2025, 9, 1),
+                        end_date=date(2025, 10, 17),
+                    ),
+                    ScholarPeriodDate(
+                        year_id=2025,
+                        period_id=2,
+                        start_date=date(2025, 11, 3),
+                        end_date=date(2025, 12, 19),
+                    ),
+                    ScholarPeriodDate(
+                        year_id=2026,
+                        period_id=1,
+                        start_date=date(2026, 9, 1),
+                        end_date=date(2026, 10, 16),
+                    ),
+                    CanteenAttendance(
+                        student_id=student_id, weekday=1, attending=False
+                    ),
+                    WeekdayAvailability(
+                        student_id=student_id,
+                        year_id=2025,
+                        scholar_period_id=1,
+                        weekday=3,
+                        available=False,
+                    ),
+                    *[
+                        WeekdayAvailability(
+                            student_id=student_id,
+                            year_id=2025,
+                            scholar_period_id=2,
+                            weekday=weekday,
+                            available=False,
+                        )
+                        for weekday in (0, 3, 4)
+                    ],
+                ]
+            )
+            set_form_editing_enabled(session, False)
+
+        with TestClient(create_app(sessions)) as client:
+            response = client.get(f"/forms/{token}")
+            assert response.status_code == 200
+            summary = re.sub(
+                r"\s+", " ", response.text.split("<h2>Disponibilités</h2>")[1]
+            )
+            assert (
+                "Période 1 (01/09/2025 - 17/10/2025) </strong> : lundi, vendredi"
+                in summary
+            )
+            assert (
+                "Période 2 (03/11/2025 - 19/12/2025) </strong> : Aucun jour disponible"
+                in summary
+            )
+            assert (
+                "Période 3 (dates non renseignées) </strong> : lundi, jeudi, vendredi"
+                in summary
+            )
+            assert "2026" not in summary
     finally:
         engine.dispose()
 

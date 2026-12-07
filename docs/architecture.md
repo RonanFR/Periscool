@@ -72,8 +72,12 @@ Parent answers include:
 - Availability overrides by period and weekday.
 
 Effective availability uses a form override when present, otherwise
-the school baseline. An explicit "not attending" value is different
-from the absence of an override.
+the school baseline. If no school baseline is recorded for a weekday,
+availability defaults to available until one is supplied. The current
+implementation shares each weekday's school baseline across periods;
+form overrides remain specific to a period and weekday. An explicit
+override is different from the absence of one, even when it matches the
+current default.
 
 School-data imports must not silently erase student-form answers. Changes
 that invalidate existing answers must be surfaced for resolution.
