@@ -5,7 +5,7 @@ UV ?= uv
 include make/setup.mk
 include make/quality.mk
 include make/database.mk
-include make/run.mk
+include make/app.mk
 
 .PHONY: help
 help:
@@ -22,4 +22,4 @@ help:
 		'  db-upgrade    Apply Alembic migrations through head' \
 		'  db-current    Show the current database revision' \
 		'  db-history    Show Alembic migration history' \
-		'  run           Start the parent-form server'
+		'  launch-app    Start the app using ENV config (default: config/dev.env)'

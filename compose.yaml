@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_DB: ${PERISCOOL_DB_NAME:?Set PERISCOOL_DB_NAME}
+      POSTGRES_USER: ${PERISCOOL_DB_USER:?Set PERISCOOL_DB_USER}
+      POSTGRES_PASSWORD: ${PERISCOOL_DB_PASSWORD:?Set PERISCOOL_DB_PASSWORD}
+    ports:
+      - "${PERISCOOL_HOST:?Set PERISCOOL_HOST}:${PERISCOOL_DB_PORT:?Set PERISCOOL_DB_PORT}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  postgres_data:

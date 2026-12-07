@@ -14,13 +14,63 @@ Make and [uv](https://docs.astral.sh/uv/), and are grouped under `make/`.
   while `make format` applies formatting. Review changes made by fix commands.
 - `make type-check` runs mypy on `src`, `tests`, and `migrations`. With mypy's
   defaults, fully unannotated function bodies are not type-checked.
-- `make check` runs the lint, formatting, and type checks and the tests. The
-  existing code does not yet pass all Ruff checks, so these checks can report
-  pre-existing issues.
+- `make check` runs the lint, formatting, and type checks and the tests.
 - `make db-upgrade` applies migrations, `make db-current` shows the current
   database revision, and `make db-history` lists migration history. Set
   `DATABASE_URL` as described below before commands that connect to the database.
-- `make run` starts the parent-form server with the options shown below.
+- `make launch-app` starts the app using `config/dev.env` by default. Set
+  `ENV` to another config-file path to use different settings.
+
+## Local development with Docker Compose
+
+The `compose.yaml` setup is for local development only, not production. It runs
+PostgreSQL in a container and the parent-form server on the host. Docker
+Engine and Docker Compose with support for `up --wait` are required.
+
+The non-secret development settings are in `config/dev.env`. By default,
+`make launch-app` loads this file and passes it to Compose. To use a different
+set of settings, pass its path, for example `make launch-app ENV=config/test.env`.
+Config-file assignments must be compatible with both a POSIX shell and
+Compose. Keep the host bound to loopback unless you intend to expose the
+database and server. The password is supplied separately and must not be
+added to the config file. The selected file's values take precedence over
+matching variables already set in the shell; when invoking Compose directly,
+shell variables take precedence over the file.
+
+In Bash, supply a password without putting it in shell history:
+
+```sh
+read -rs -p "Local database password: " PERISCOOL_DB_PASSWORD; echo
+export PERISCOOL_DB_PASSWORD
+make launch-app
+```
+
+`make launch-app` waits for PostgreSQL, constructs a local `DATABASE_URL`,
+applies migrations, and starts the server at `http://127.0.0.1:8000` by
+default. It ignores any existing `DATABASE_URL`. The default database binding
+is `127.0.0.1:55432`; an occupied port causes startup to fail. The password is
+available to the container environment, so use a separate development-only
+password and no real school data. Keep the database name, user, and password
+consistent across restarts: PostgreSQL applies them only when initializing an
+empty data volume.
+Changing these settings does not rename an existing database or user or change
+their password. Earlier local startup connected to `periscool_dev` instead of
+Compose's `periscool_db_dev`; if you created that separate database, back it
+up and migrate any data you need.
+
+Stop the server with Ctrl+C. The database continues running; stop it in the
+same environment with:
+
+```sh
+docker compose --env-file config/dev.env -f compose.yaml stop db
+```
+
+Its named volume persists across container restarts and removal.
+Removing the volume deletes the local database; volumes are not backups.
+If you previously ran PostgreSQL 19 with a volume mounted at
+`/var/lib/postgresql/data`, its actual data may be in an anonymous volume.
+Back it up and migrate it before recreating that container; the current mount
+at `/var/lib/postgresql` does not automatically transfer that data.
 
 ## Database setup
 
