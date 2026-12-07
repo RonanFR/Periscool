@@ -14,12 +14,6 @@ class Student(Base):
     last_name: Mapped[str] = mapped_column(String(100))
 
 
-class SchoolClass(Base):
-    __tablename__ = "school_classes"
-
-    name: Mapped[str] = mapped_column(String(50), primary_key=True)
-
-
 class StudentClass(Base):
     __tablename__ = "student_classes"
 

@@ -10,4 +10,4 @@ launch-app:
 	DATABASE_URL="$$( $(UV) run python -c 'import os; from sqlalchemy.engine import URL; print(URL.create("postgresql+psycopg", username=os.environ["PERISCOOL_DB_USER"], password=os.environ["PERISCOOL_DB_PASSWORD"], host=os.environ["PERISCOOL_HOST"], port=int(os.environ["PERISCOOL_DB_PORT"]), database=os.environ["PERISCOOL_DB_NAME"]).render_as_string(hide_password=False))' )"; \
 	export DATABASE_URL; \
 	$(UV) run alembic upgrade head; \
-	exec $(UV) run uvicorn periscool.web.parent_forms:app --host "$$PERISCOOL_HOST" --no-access-log
+	exec $(UV) run uvicorn periscool.web.student_forms:app --host "$$PERISCOOL_HOST" --no-access-log

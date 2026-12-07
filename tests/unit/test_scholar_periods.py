@@ -10,8 +10,11 @@ from periscool.db.models.activities import (
     ScholarPeriod,
     ScholarPeriodDate,
 )
+from periscool.db.models.student_answers import (
+    ScholarPeriodMaxActivities,
+    WeekdayAvailability,
+)
 from periscool.db.models.students import Student
-from periscool.db.models.wishes import ScholarPeriodMaxActivities, WeekdayAvailability
 
 
 def test_contiguous_periods_are_checked_per_year(session, school_years):

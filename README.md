@@ -24,7 +24,7 @@ Make and [uv](https://docs.astral.sh/uv/), and are grouped under `make/`.
 ## Local development with Docker Compose
 
 The `compose.yaml` setup is for local development only, not production. It runs
-PostgreSQL in a container and the parent-form server on the host. Docker
+PostgreSQL in a container and the student-form server on the host. Docker
 Engine and Docker Compose with support for `up --wait` are required.
 
 The non-secret development settings are in `config/dev.env`. By default,
@@ -105,6 +105,11 @@ starting the application does not create tables automatically.
    against an existing, independently created schema without planning how to
    reconcile that schema first.
 
+The prototype migration history has been replaced with a new initial revision.
+Databases using earlier revisions cannot be upgraded automatically; use a
+fresh empty development database or reconcile the existing database separately.
+Do not use `alembic stamp` unless its schema actually matches the revision.
+
 When models change, generate and review a migration with
 `uv run alembic revision --autogenerate -m "describe change"`, then apply it
 with `uv run alembic upgrade head` as a controlled deployment step. Back up
@@ -130,22 +135,26 @@ The transaction commits on success and rolls back on an exception. Engine
 creation does not itself connect to PostgreSQL; connection errors appear when
 the first connection is acquired.
 
-## Parent form
+## Student form
 
-The initial parent form is served by FastAPI and Jinja2. Apply database
-migrations before starting it:
+The initial student form is served by FastAPI and Jinja2. Apply database
+migrations before starting it. If you already applied the previous development
+schema, recreate the development database first; the initial migration was reset.
 
 ```sh
 uv run alembic upgrade head
-uv run uvicorn periscool.web.parent_forms:app --host 0.0.0.0 --no-access-log
+uv run uvicorn periscool.web.student_forms:app --host 0.0.0.0 --no-access-log
 ```
 
-Parent links use `/parent/{active_school_year}/{private_token}`. Only the
-school year set with `set_active_parent_form_year()` in
-`periscool.services.parent_forms` is accessible; the form does not let parents
-switch years. The parent editing switch is closed by default. Private links
-are generated and revoked through the same service; the authenticated
+The student or a parent can complete the form using a private link of the form
+`/forms/{private_token}`. Each token is bound to one student and school year;
+old year-bearing links must be replaced. Only the school year set with
+`set_active_school_year()` in `periscool.services.school_settings` is
+accessible, and links can be generated or revoked only for that year. Switching
+years suspends links for the previous year without revoking them; they work
+again if that year is reactivated, unless individually revoked or replaced.
+The form-editing switch is closed by default. The authenticated
 administrator interface for managing links, the active year, and the editing
 switch is not implemented yet. Until activity eligibility is modeled, the
 form displays all configured activities. Configure the reverse proxy not to
-record parent-link paths, which contain bearer credentials.
+record student-form link paths, which contain bearer credentials.

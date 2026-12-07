@@ -4,8 +4,8 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from periscool.db.models.activities import Activity
+from periscool.db.models.student_answers import ActivityPreference
 from periscool.db.models.students import Student
-from periscool.db.models.wishes import ActivityPreference
 
 
 def test_rankings_are_independent_per_student_and_year(session, school_years):

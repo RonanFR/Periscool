@@ -3,11 +3,11 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Préférences d’activités</title>
+    <title>Choix d’activités</title>
   </head>
   <body>
     <main>
-      <h1>Préférences d’activités pour {{ form.student_name }} (année scolaire {{ form.year_id }})</h1>
+      <h1>Choix d’activités pour {{ form.student_name }} (année scolaire {{ form.year_id }})</h1>
 
       {% if saved %}
         <p role="status">Vos réponses ont été enregistrées.</p>
@@ -17,7 +17,7 @@
       {% endif %}
 
       {% if form.editing_enabled %}
-        <form method="post" action="/parent/{{ form.year_id }}/{{ token }}">
+        <form method="post" action="/forms/{{ token }}">
           <input type="hidden" name="version" value="{{ form.version }}">
           <input type="hidden" name="_csrf" value="{{ form.csrf_token }}">
 

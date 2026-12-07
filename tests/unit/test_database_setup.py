@@ -27,9 +27,9 @@ def test_migration_and_transaction_lifecycle(tmp_path, monkeypatch):
 
     engine = create_db_engine()
     try:
-        assert set(inspect(engine).get_table_names()) == set(Base.metadata.tables) | {
-            "alembic_version"
-        }
+        tables = set(inspect(engine).get_table_names())
+        assert "student_form_submissions" not in tables
+        assert tables == set(Base.metadata.tables) | {"alembic_version"}
         sessions = create_session_factory(engine)
         with sessions.begin() as session:
             session.add(ScholarYear(id=2025))
@@ -58,3 +58,4 @@ def test_migration_compiles_for_postgresql(monkeypatch):
     assert "CREATE TABLE activities" in sql
     assert "id UUID NOT NULL" in sql
     assert "REFERENCES scholar_periods (year_id, id)" in sql
+    assert "ON student_form_links (student_id, year_id) WHERE revoked_at IS NULL" in sql

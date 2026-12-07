@@ -8,16 +8,16 @@ does not imply that these components already exist.
 ## Scope
 
 Support approximately 500 children, with:
-- A parent website for activity preferences and availability.
+- A website for student activity preferences and availability.
 - A Taipy administration interface.
 - An activity-allocation solver.
 
 ## Technology choices
 
-- FastAPI serves parent pages, handles submissions, and exposes the admin API.
-- Jinja2 renders parent forms; no separate frontend application is required.
+- FastAPI serves student forms, handles submissions, and exposes the admin API.
+- Jinja2 renders student forms; no separate frontend application is required.
 - Taipy provides the administration interface.
-- PostgreSQL stores school records, configuration, and parent answers.
+- PostgreSQL stores school records, configuration, and student-form answers.
 - SQLAlchemy manages database access; Alembic manages schema migrations.
 - Docker Compose deploys the application on a single server.
 
@@ -31,7 +31,7 @@ Run separate services for:
 Provide HTTPS and routing through a reverse proxy, unless the hosting
 platform already provides them.
 
-Parents access FastAPI directly through HTTPS routing.
+Students and parents access FastAPI directly through HTTPS routing.
 The Taipy server calls authenticated FastAPI endpoints.
 FastAPI owns application database reads and writes.
 
@@ -55,10 +55,10 @@ not independently in each interface.
 
 Do not add further services or containers without a concrete need.
 
-## School data and parent answers
+## School data and student-form answers
 
 Use one database with separate tables for imported school records and
-parent answers.
+student-form answers.
 
 Imported school records include stable child identifiers, names,
 classes, and baseline canteen attendance by period and weekday.
@@ -71,42 +71,46 @@ Parent answers include:
 - Only selected activities; unranked activities are not desired.
 - Availability overrides by period and weekday.
 
-Effective availability uses a parent override when present, otherwise
+Effective availability uses a form override when present, otherwise
 the school baseline. An explicit "not attending" value is different
 from the absence of an override.
 
-School-data imports must not silently erase parent answers. Changes
+School-data imports must not silently erase student-form answers. Changes
 that invalidate existing answers must be surfaced for resolution.
 
-## Parent forms and editing
+## Student forms and editing
 
-Each child has one persistent, personalized form accessed through a
+Each child has a personalized form per school year, accessed through a
 private link. Available activity choices depend on eligibility.
 
-Parents explicitly save their answers. They may submit changes only
-while an administrator has enabled parent editing.
+The student or parent completing the form explicitly saves their answers.
+They may submit changes only while an administrator has enabled form editing.
 
-Administrators may edit any child's form, including when parent editing
-is disabled.
+Administrators may edit any child's form, including when form editing is
+disabled.
 
 Enforce editing permissions and eligibility on the server. Detect
-stale submissions to prevent silent overwrites, and record who changed
-answers and when.
+stale submissions to prevent silent overwrites. Store only current answers;
+submission history is not retained.
 
-For the first parent-form increment, the school year is embedded in the
-private URL. Only the year activated by an administrator is accessible;
-changing the active year invalidates access through the previous year's
-URLs. All configured activities are shown until per-student activity
-eligibility is modeled.
+Each private token is bound to a child and school year, which is not part of
+the URL. The active school year is shared application configuration, separate
+from the student-form editing switch. Only the year activated by an
+administrator is accessible, and links are issued and revoked for that year.
+Changing the active year suspends other
+years' links without revoking them; unrevoked links work again if their year is
+reactivated. Replacing a link revokes its predecessor for that child and year.
+All configured activities are shown until per-student activity eligibility is
+modeled.
 
 ## Security and operations
 
-Private links are bearer credentials: anyone possessing a link can
+Student-form links are bearer credentials: anyone possessing a link can
 access its form.
 
 Use unguessable, revocable tokens; store token hashes rather than raw
 tokens. Avoid recording tokens in application and proxy logs.
-Redact parent-link paths in reverse-proxy logs as well as application
+Redact student-form link paths in reverse-proxy logs as well as application
 access logs.
 
 Require authenticated administrative access and authenticated
@@ -122,7 +126,7 @@ backup restoration.
 
 - Import and validate school CSV files.
 - Configure periods, activities, and eligibility.
-- Enable or disable parent editing.
+- Enable or disable student-form editing.
 - Generate and revoke private links.
 - View and edit any child's form.
 - View and export responses.

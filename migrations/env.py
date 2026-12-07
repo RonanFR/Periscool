@@ -3,7 +3,13 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-from periscool.db.models import activities, parent_forms, students, wishes
+from periscool.db.models import (
+    activities,
+    school,
+    student_answers,
+    student_forms,
+    students,
+)
 from periscool.db.models.base import Base
 from periscool.db.session import get_database_url
 
