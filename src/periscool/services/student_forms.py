@@ -65,12 +65,12 @@ class PeriodDetails:
 
 
 @dataclass(frozen=True)
-class AvailabilityCell:
+class AvailabilityInfo:
     period_id: int
     weekday: int
     weekday_name: str
     override: AvailabilityValue
-    school_baseline: bool | None
+    school_baseline: AvailabilityValue
 
     @property
     def default_available(self) -> bool:
@@ -81,16 +81,14 @@ class AvailabilityCell:
         return self.override if self.override is not None else self.default_available
 
     @property
-    def form_value(self) -> str:
-        if self.override is None:
-            return "inherit"
-        return "available" if self.override else "unavailable"
-
-    @property
     def baseline_label(self) -> str:
         if self.school_baseline is None:
-            return "Disponible (par défaut, aucune présence scolaire renseignée)"
-        return "Disponible" if self.school_baseline else "Indisponible"
+            return "Disponibilité présumée (à confirmer)"
+        return (
+            "Disponible (présence cantine)"
+            if self.school_baseline
+            else "Indisponible (absence cantine)"
+        )
 
 
 @dataclass(frozen=True)
@@ -100,7 +98,7 @@ class StudentFormData:
     version: int
     activities: list[ActivityChoice]
     periods: list[PeriodDetails]
-    availability_cells: list[AvailabilityCell]
+    availability_info: list[AvailabilityInfo]
     editing_enabled: bool
     csrf_token: str | None
 
@@ -202,7 +200,7 @@ def load_student_form(session: Session, token: str) -> StudentFormData:
 
     activities: list[ActivityChoice] = []
     periods: list[PeriodDetails] = []
-    availability_cells: list[AvailabilityCell] = []
+    availability_info: list[AvailabilityInfo] = []
 
     ranks = {
         preference.activity_id: preference.rank
@@ -254,8 +252,8 @@ def load_student_form(session: Session, token: str) -> StudentFormData:
             )
         )
     }
-    availability_cells = [
-        AvailabilityCell(
+    availability_info = [
+        AvailabilityInfo(
             period_id=period.id,
             weekday=weekday,
             weekday_name=weekday_name,
@@ -275,7 +273,7 @@ def load_student_form(session: Session, token: str) -> StudentFormData:
         version=revision.version,
         activities=activities,
         periods=periods,
-        availability_cells=availability_cells,
+        availability_info=availability_info,
         editing_enabled=editing_enabled,
         csrf_token=csrf_token,
     )

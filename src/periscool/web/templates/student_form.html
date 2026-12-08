@@ -110,18 +110,18 @@
               <section class="period" aria-labelledby="period-{{ period.id }}">
                 <h3 id="period-{{ period.id }}">Période {{ period.id }}</h3>
                 <div class="availability-grid">
-                  {% for cell in form.availability_cells if cell.period_id == period.id %}
+                  {% for info in form.availability_info if info.period_id == period.id %}
                     <fieldset class="availability-day">
-                      <legend>{{ cell.weekday_name }}</legend>
-                      <p class="default-label">Par défaut : {{ cell.baseline_label }}</p>
+                      <legend>{{ info.weekday_name }}</legend>
+                      <p class="default-label">Par défaut : {{ info.baseline_label }}</p>
                       <div class="availability-options">
                         {% for available, value, label in [(true, 'available', 'Disponible'), (false, 'unavailable', 'Indisponible')] %}
                           <label>
                             <input type="radio"
-                              name="availability_{{ cell.period_id }}_{{ cell.weekday }}"
-                              value="{% if available == cell.default_available and cell.override != available %}inherit{% else %}{{ value }}{% endif %}"
-                              {% if available == cell.default_available %}data-default{% endif %}
-                              {% if cell.available == available %}checked{% endif %}>
+                              name="availability_{{ info.period_id }}_{{ info.weekday }}"
+                              value="{% if available == info.default_available and info.override != available %}inherit{% else %}{{ value }}{% endif %}"
+                              {% if available == info.default_available %}data-default{% endif %}
+                              {% if info.available == available %}checked{% endif %}>
                             <span>{{ label }}</span>
                           </label>
                         {% endfor %}
@@ -251,7 +251,7 @@
         <h2>Disponibilités</h2>
         <ul>
           {% for period in form.periods %}
-            {% set days = form.availability_cells|selectattr('period_id', 'equalto', period.id)|selectattr('available')|map(attribute='weekday_name')|list %}
+            {% set days = form.availability_info|selectattr('period_id', 'equalto', period.id)|selectattr('available')|map(attribute='weekday_name')|list %}
             <li>Période {{ period.id }}
               {% if period.start_date is not none and period.end_date is not none %}
                 ({{ period.start_date.strftime('%d/%m/%Y') }} - {{ period.end_date.strftime('%d/%m/%Y') }})

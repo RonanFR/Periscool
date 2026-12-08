@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from periscool.db.session import create_db_engine, create_session_factory
 from periscool.services.student_forms import (
+    AvailabilityValue,
     StudentFormData,
     StudentFormEditingDisabled,
     StudentFormNotFound,
@@ -175,7 +176,7 @@ def _required_int(fields: dict[str, list[str]], name: str) -> int:
 
 def _parse_answers(
     fields: dict[str, list[str]],
-) -> tuple[dict[UUID, int], dict[tuple[int, int], bool | None]]:
+) -> tuple[dict[UUID, int], dict[tuple[int, int], AvailabilityValue]]:
     allowed_fields = {"version", "_csrf"}
     activity_ranks = {}
     availability = {}
@@ -229,7 +230,7 @@ def _save_in_transaction(
     csrf_token: str,
     expected_version: int,
     activity_ranks: dict[UUID, int],
-    availability: dict[tuple[int, int], bool | None],
+    availability: dict[tuple[int, int], AvailabilityValue],
 ) -> SubmissionOutcome:
     with session_factory.begin() as session:
         try:

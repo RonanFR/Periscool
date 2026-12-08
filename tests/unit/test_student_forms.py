@@ -128,13 +128,18 @@ def test_availability_defaults_and_unchanged_submission():
             )
             session.flush()
             form = load_student_form(session, token)
-            cells = {
-                (cell.period_id, cell.weekday): cell for cell in form.availability_cells
+            availability = {
+                (info.period_id, info.weekday): info for info in form.availability_info
             }
-            assert cells[1, 0].available and cells[1, 0].override is True
-            assert not cells[1, 1].available and cells[1, 1].override is None
-            assert cells[1, 3].default_available and not cells[1, 3].available
-            assert cells[2, 3].available and cells[2, 3].override is None
+            assert availability[1, 0].available and availability[1, 0].override is True
+            assert (
+                not availability[1, 1].available and availability[1, 1].override is None
+            )
+            assert (
+                availability[1, 3].default_available
+                and not availability[1, 3].available
+            )
+            assert availability[2, 3].available and availability[2, 3].override is None
 
         with TestClient(create_app(sessions)) as client:
             page = client.get(f"/forms/{token}")
@@ -144,7 +149,7 @@ def test_availability_defaults_and_unchanged_submission():
             assert inputs.values["availability_1_1"] == "inherit"
             assert inputs.values["availability_1_3"] == "unavailable"
             assert inputs.values["availability_2_3"] == "inherit"
-            assert "aucune présence scolaire renseignée" in page.text
+            assert "Disponibilité présumée" in page.text
             response = client.post(
                 f"/forms/{token}",
                 content=urlencode(inputs.values),
@@ -167,14 +172,14 @@ def test_availability_defaults_and_unchanged_submission():
             session.get(CanteenAttendance, (student_id, 0)).attending = False
             session.flush()
             form = load_student_form(session, token)
-            cells = {
-                (cell.period_id, cell.weekday): cell for cell in form.availability_cells
+            availability = {
+                (info.period_id, info.weekday): info for info in form.availability_info
             }
-            assert cells[
+            assert availability[
                 1, 0
             ].available  # An explicit matching override stays explicit.
-            assert not cells[2, 0].available
-            assert not cells[2, 3].available
+            assert not availability[2, 0].available
+            assert not availability[2, 3].available
     finally:
         engine.dispose()
 
@@ -462,17 +467,12 @@ def test_read_only_availability_summary_groups_available_days_by_period():
             summary = re.sub(
                 r"\s+", " ", response.text.split("<h2>Disponibilités</h2>")[1]
             )
+            assert "Période 1 (01/09/2025 - 17/10/2025) : lundi, vendredi" in summary
             assert (
-                "Période 1 (01/09/2025 - 17/10/2025) </strong> : lundi, vendredi"
-                in summary
+                "Période 2 (03/11/2025 - 19/12/2025) : Aucun jour disponible" in summary
             )
             assert (
-                "Période 2 (03/11/2025 - 19/12/2025) </strong> : Aucun jour disponible"
-                in summary
-            )
-            assert (
-                "Période 3 (dates non renseignées) </strong> : lundi, jeudi, vendredi"
-                in summary
+                "Période 3 (dates non renseignées) : lundi, jeudi, vendredi" in summary
             )
             assert "2026" not in summary
     finally:
