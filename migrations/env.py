@@ -5,6 +5,7 @@ from sqlalchemy import create_engine, pool
 
 from periscool.db.models import (
     activities,
+    admin,
     school,
     student_answers,
     student_forms,

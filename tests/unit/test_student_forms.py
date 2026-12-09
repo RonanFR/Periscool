@@ -67,13 +67,13 @@ def create_form_app():
             [
                 ScholarPeriod(year_id=2025, id=1),
                 ScholarPeriod(year_id=2026, id=1),
-                Activity(id=activity_ids[0], name="Art", duration=60),
-                Activity(id=activity_ids[1], name="Chess", duration=60),
+                Activity(id=activity_ids[0], year_id=2025, name="Art", duration=60),
+                Activity(id=activity_ids[1], year_id=2025, name="Chess", duration=60),
                 CanteenAttendance(student_id=student_id, weekday=0, attending=True),
             ]
         )
-        set_form_editing_enabled(session, True)
         set_active_school_year(session, 2025)
+        set_form_editing_enabled(session, True)
         token = create_student_form_link(session, student_id)
 
     return engine, sessions, student_id, activity_ids, token
@@ -510,13 +510,13 @@ def test_active_school_year_and_form_editing_are_independent():
     engine, sessions, student_id, _, token = create_form_app()
     try:
         with sessions.begin() as session:
-            session.delete(session.get(StudentFormSettings, 1))
+            session.delete(session.get(StudentFormSettings, 2025))
         with sessions.begin() as session:
             assert get_active_school_year(session) == 2025
             assert revoke_student_form_link(session, student_id) == 1
             token = create_student_form_link(session, student_id)
             set_active_school_year(session, 2025)
-            assert session.get(StudentFormSettings, 1) is None
+            assert session.get(StudentFormSettings, 2025) is None
 
         with TestClient(create_app(sessions)) as client:
             page = client.get(f"/forms/{token}")
@@ -532,7 +532,8 @@ def test_active_school_year_and_form_editing_are_independent():
         with sessions.begin() as session:
             set_form_editing_enabled(session, True)
             set_active_school_year(session, 2026)
-            assert session.get(StudentFormSettings, 1).form_editing_enabled
+            assert session.get(StudentFormSettings, 2025).form_editing_enabled
+            assert session.get(StudentFormSettings, 2026) is None
             set_form_editing_enabled(session, False)
             assert get_active_school_year(session) == 2026
     finally:

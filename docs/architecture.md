@@ -82,6 +82,20 @@ current default.
 School-data imports must not silently erase student-form answers. Changes
 that invalidate existing answers must be surfaced for resolution.
 
+Student first and last names are separate display fields. Their trimmed,
+case-folded pair is unique; manually distinguish genuine homonyms. CSV imports
+match this pair and upsert records. Each import type has its own template:
+students/classes, canteen attendance, activity rankings, and availability
+overrides. Repeated keys use the last row with a warning. Omitted records are
+never deleted. Validate and preview the entire file before an atomic commit.
+
+Activity catalogues and form-editing settings belong to a school year. New
+years start closed and unconfigured, and are created separately from activation.
+Past-year answers can be viewed and exported but not edited. Historical
+configuration with existing forms or answers is read-only. Student deletion is
+the explicit exception: confirmed deletion removes that student's related data
+across all years and reports its irreversible impact beforehand.
+
 ## Student forms and editing
 
 Each child has a personalized form per school year, accessed through a
@@ -118,7 +132,18 @@ Redact student-form link paths in reverse-proxy logs as well as application
 access logs.
 
 Require authenticated administrative access and authenticated
-Taipy-to-API requests. Internal networking is not authorization.
+Taipy-to-API requests. Internal networking is not authorization. Local accounts
+are provisioned by a command, with no public registration. Passwords are hashed;
+opaque sessions expire and are revoked on logout, password reset, or account
+disablement. FastAPI authorizes every administrator read and write.
+
+The Taipy transport binds HTTP and WebSocket state identifiers to authenticated
+HttpOnly browser-session cookies; client-supplied identifiers cannot select
+another session. A small version-bound adapter guards these entry points before
+Taipy accesses state. The supported Taipy minor version is constrained, and
+upgrades require transport-isolation regression tests. Browser forms have CSRF
+tokens; allowed browser/WebSocket origins are explicit. API bearer tokens are
+supplied by the Taipy server, not stored in bound UI variables.
 
 Use HTTPS, appropriate CSRF protection for browser submissions, and
 secrets supplied outside source control and container images.

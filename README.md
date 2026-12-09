@@ -20,6 +20,8 @@ Make and [uv](https://docs.astral.sh/uv/), and are grouped under `make/`.
   `DATABASE_URL` as described below before commands that connect to the database.
 - `make launch-app` starts the app using `config/dev.env` by default. Set
   `ENV` to another config-file path to use different settings.
+- `make launch-cockpit` starts the French Taipy administrator interface on
+  `http://127.0.0.1:5000`; start the API separately with `make launch-app`.
 
 ## Local development with Docker Compose
 
@@ -153,8 +155,110 @@ old year-bearing links must be replaced. Only the school year set with
 accessible, and links can be generated or revoked only for that year. Switching
 years suspends links for the previous year without revoking them; they work
 again if that year is reactivated, unless individually revoked or replaced.
-The form-editing switch is closed by default. The authenticated
-administrator interface for managing links, the active year, and the editing
-switch is not implemented yet. Until activity eligibility is modeled, the
-form displays all configured activities. Configure the reverse proxy not to
+The form-editing switch is closed by default for each year. The administrator
+cockpit manages links, the active year, and that year's editing switch. Until
+activity eligibility is modeled, the form displays all activities configured
+for its year. Configure the reverse proxy not to
 record student-form link paths, which contain bearer credentials.
+
+## Administrator cockpit
+
+Apply `uv run alembic upgrade head` to the existing database before launching.
+The cockpit migration preserves answers and copies the former shared activity
+catalogue into every configured year, remapping references. It requires an
+online database connection. Duplicate case-insensitive student or activity
+names must be manually disambiguated first; existing activities require at least
+one configured school year. Downgrading a populated year-specific catalogue
+would lose meaning and is rejected: restore a backup instead.
+
+With `DATABASE_URL` configured securely as above, provision an administrator:
+
+```sh
+uv run periscool admin-account admin
+```
+
+The command prompts for a password and confirmation without echoing either.
+Passwords must contain at least 12 characters. Running it again resets the
+password and revokes existing sessions. To disable access:
+
+```sh
+uv run periscool admin-account admin --disable
+```
+
+Start the API, then in a separate terminal start the cockpit:
+
+```sh
+export PERISCOOL_COCKPIT_SECRET="$(uv run python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+make launch-cockpit
+```
+
+Supply a persistent, random secret through deployment secret management in
+production; do not commit it. Local defaults:
+
+| Variable | Default |
+| --- | --- |
+| `PERISCOOL_API_URL` | `http://127.0.0.1:8000` |
+| `PERISCOOL_COCKPIT_ORIGIN` | `http://127.0.0.1:5000` |
+| `PERISCOOL_FORM_ORIGIN` | `http://127.0.0.1:8000` |
+
+The API URL is reachable from the Taipy server; the form origin is reachable
+from parents. In production use HTTPS for both public origins, keep the API
+private or protect its public administrative endpoints, and configure proxy
+routing to the existing services. The cockpit binds loopback on port 5000.
+HTTP cookies are permitted only for local loopback development. Sessions expire
+after eight hours. Failed logins are bounded per account and source address;
+the source-address limiter is process-local. Use a single API process for this
+initial deployment. The cockpit deliberately supports the tested Taipy 4.1
+minor series; retest HTTP/WebSocket isolation before upgrading.
+
+To test a parent form from an empty database:
+
+1. Log in, create a school year, and select it.
+2. Add periods starting at 1 and activities with their durations; save.
+3. Confirm activation of that year.
+4. Add students manually or import students/classes, then canteen attendance.
+5. Open an individual student, enable parent editing for the active year, and
+   create the private link. Link replacement revokes its predecessor.
+6. Fill and save the parent form; inspect or edit answers in the advanced
+   section. Administrators can edit active-year answers even when parent editing
+   is closed.
+
+### Separate CSV imports and exports
+
+Download templates from each import page. Use UTF-8 (a BOM is accepted), comma
+or semicolon separators, and the exact headers:
+
+| Import | Headers |
+| --- | --- |
+| Students/classes | `prenom,nom,classe` |
+| Canteen attendance | `prenom,nom,lundi,mardi,jeudi,vendredi` |
+| Activity rankings | `prenom,nom,activite,rang` |
+| Availability overrides | `prenom,nom,periode,jour,disponibilite` |
+
+The school-data imports are directly accessible; the two answer imports are
+advanced features, restricted to the active year. Names are trimmed and matched
+case-insensitively as a first/last pair, while preserving display spelling.
+The pair is unique: add a distinguishing suffix for real homonyms. Renaming
+an existing student should be done manually, not by importing a different name.
+Classes use their names as identifiers.
+
+Only students/classes imports create students. Other imports reject unknown
+students. Canteen values are `oui`, `non`, or `inconnu` (an empty cell also means
+unknown). Override values are `oui`, `non`, or `heritage`; `heritage` explicitly
+clears that override. Days are `lundi`, `mardi`, `jeudi`, and `vendredi`.
+Rankings merge supplied activities into current answers; the final ranks must
+be unique and contiguous starting at 1.
+
+Repeated keys use the last row, with row-number warnings in the preview.
+Each confirmed import is atomic; omission never deletes data. Uploads are
+limited to 2 MiB and 10,000 data rows. Preview confirmations expire after
+15 minutes, are bound to the file/account, and reject changed data. Restarting
+the API also invalidates outstanding confirmations. Explicit overrides survive
+school-baseline changes; stale manual answers are rejected rather than
+overwritten.
+
+Separate exports are available for school records and selected-year answers,
+including past years in read-only mode. Spreadsheet-sensitive text cells are
+escaped with an apostrophe; the importer reverses this escape for round trips.
+Selected students can be deleted only after reviewing and confirming the impact
+across **all years**. This permanently removes their answers and private links.

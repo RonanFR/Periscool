@@ -91,13 +91,15 @@ def test_dates_are_ordered_only_within_the_same_year(session, school_years):
 def test_period_references_use_both_key_columns(session, school_years, model):
     student_id = uuid4()
     activity_id = uuid4()
+    next_activity_id = uuid4()
     session.add_all(
         [
             ScholarPeriod(year_id=2025, id=1),
             ScholarPeriod(year_id=2026, id=1),
             ScholarPeriod(year_id=2025, id=2),
             Student(id=student_id, first_name="A", last_name="B"),
-            Activity(id=activity_id, name="A", duration=60),
+            Activity(id=activity_id, year_id=2025, name="A", duration=60),
+            Activity(id=next_activity_id, year_id=2026, name="A", duration=60),
         ]
     )
     session.flush()
@@ -105,7 +107,10 @@ def test_period_references_use_both_key_columns(session, school_years, model):
         session.add_all(
             [
                 ActivityAvailability(
-                    activity_id=activity_id, year_id=year, period_id=1, weekday=0
+                    activity_id=activity_id if year == 2025 else next_activity_id,
+                    year_id=year,
+                    period_id=1,
+                    weekday=0,
                 ),
                 ScholarPeriodMaxActivities(
                     student_id=student_id, year_id=year, scholar_period_id=1
@@ -129,7 +134,7 @@ def test_period_references_use_both_key_columns(session, school_years, model):
             end_date=date(2026, 10, 1),
         ),
         ActivityAvailability: ActivityAvailability(
-            activity_id=activity_id, year_id=2026, period_id=2, weekday=0
+            activity_id=next_activity_id, year_id=2026, period_id=2, weekday=0
         ),
         ScholarPeriodMaxActivities: ScholarPeriodMaxActivities(
             student_id=student_id, year_id=2026, scholar_period_id=2

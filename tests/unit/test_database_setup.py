@@ -53,7 +53,7 @@ def test_migration_compiles_for_postgresql(monkeypatch):
     )
     output = StringIO()
     config = Config(str(ROOT / "alembic.ini"), output_buffer=output)
-    command.upgrade(config, "head", sql=True)
+    command.upgrade(config, "24fadad45c9f", sql=True)
     sql = output.getvalue()
     assert "CREATE TABLE activities" in sql
     assert "id UUID NOT NULL" in sql

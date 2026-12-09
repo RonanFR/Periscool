@@ -1,6 +1,9 @@
 ENV ?= config/dev.env
 
-.PHONY: launch-app
+.PHONY: launch-app launch-cockpit
+
+launch-cockpit:
+	@$(UV) run python -m periscool.web.admin_cockpit
 
 launch-app:
 	@set -e; \

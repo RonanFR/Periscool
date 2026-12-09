@@ -45,11 +45,9 @@ class StudentFormLink(Base):
 
 class StudentFormSettings(Base):
     __tablename__ = "student_form_settings"
-    __table_args__ = (
-        CheckConstraint("id = 1", name="ck_student_form_settings_singleton"),
+    year_id: Mapped[int] = mapped_column(
+        ForeignKey("scholar_years.id"), primary_key=True
     )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
     form_editing_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )

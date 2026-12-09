@@ -10,12 +10,17 @@ from periscool.db.models.students import Student
 
 def test_rankings_are_independent_per_student_and_year(session, school_years):
     student_id = uuid4()
-    activity_ids = [uuid4() for _ in range(3)]
+    activity_ids = [uuid4() for _ in range(6)]
     session.add(Student(id=student_id, first_name="A", last_name="B"))
     session.add_all(
         [
-            Activity(id=activity_id, name="Activity", duration=60)
-            for activity_id in activity_ids
+            Activity(
+                id=activity_id,
+                year_id=2025 if index < 3 else 2026,
+                name=f"Activity {index}",
+                duration=60,
+            )
+            for index, activity_id in enumerate(activity_ids)
         ]
     )
     session.flush()
@@ -28,10 +33,10 @@ def test_rankings_are_independent_per_student_and_year(session, school_years):
                 student_id=student_id, year_id=2025, activity_id=activity_ids[1], rank=2
             ),
             ActivityPreference(
-                student_id=student_id, year_id=2026, activity_id=activity_ids[1], rank=1
+                student_id=student_id, year_id=2026, activity_id=activity_ids[4], rank=1
             ),
             ActivityPreference(
-                student_id=student_id, year_id=2026, activity_id=activity_ids[0], rank=2
+                student_id=student_id, year_id=2026, activity_id=activity_ids[3], rank=2
             ),
         ]
     )
@@ -40,7 +45,7 @@ def test_rankings_are_independent_per_student_and_year(session, school_years):
 
     session.add(
         ActivityPreference(
-            student_id=student_id, year_id=2026, activity_id=activity_ids[2], rank=4
+            student_id=student_id, year_id=2026, activity_id=activity_ids[5], rank=4
         )
     )
     session.flush()
@@ -54,8 +59,10 @@ def test_preference_constraints_are_year_scoped(session, school_years, violation
     session.add(Student(id=student_id, first_name="A", last_name="B"))
     session.add_all(
         [
-            Activity(id=activity_id, name="Activity", duration=60)
-            for activity_id in activity_ids
+            Activity(
+                id=activity_id, year_id=2025, name=f"Activity {index}", duration=60
+            )
+            for index, activity_id in enumerate(activity_ids)
         ]
     )
     session.flush()

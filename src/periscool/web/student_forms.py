@@ -22,6 +22,8 @@ from periscool.services.student_forms import (
     load_student_form,
     save_student_form,
 )
+from periscool.web.admin_api import auth_router
+from periscool.web.admin_api import router as admin_router
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
@@ -51,10 +53,56 @@ def create_app(
                 engine.dispose()
 
     app = FastAPI(lifespan=lifespan)
+    app.include_router(auth_router)
+    app.include_router(admin_router)
+
+    @app.exception_handler(StudentFormValidationError)
+    async def admin_validation_error(
+        request: Request, error: StudentFormValidationError
+    ):
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse({"detail": str(error)}, status_code=422)
+
+    @app.exception_handler(StudentFormStaleSubmission)
+    async def admin_stale_error(request: Request, error: StudentFormStaleSubmission):
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse({"detail": str(error)}, status_code=409)
+
+    @app.exception_handler(StudentFormYearInactive)
+    async def admin_year_error(request: Request, error: StudentFormYearInactive):
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(
+            {"detail": "Cette année est en consultation uniquement."}, status_code=403
+        )
+
+    @app.exception_handler(StudentFormNotFound)
+    async def admin_student_not_found(request: Request, error: StudentFormNotFound):
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse({"detail": "Élève introuvable."}, status_code=404)
 
     @app.middleware("http")
     async def secure_student_forms(request: Request, call_next):
+        if request.url.path.startswith("/api/admin"):
+            from fastapi.responses import JSONResponse
+
+            received = 0
+            chunks = []
+            async for chunk in request.stream():
+                received += len(chunk)
+                if received > 2 * 1024 * 1024 + 65536:
+                    return JSONResponse(
+                        {"detail": "La requête dépasse la taille autorisée."},
+                        status_code=413,
+                    )
+                chunks.append(chunk)
+            request._body = b"".join(chunks)
         response = await call_next(request)
+        if request.url.path.startswith("/api/admin"):
+            response.headers["Cache-Control"] = "no-store"
         if request.url.path.startswith("/forms/"):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Referrer-Policy"] = "no-referrer"

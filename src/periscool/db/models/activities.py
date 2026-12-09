@@ -8,7 +8,9 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Integer,
     String,
+    UniqueConstraint,
     Uuid,
+    event,
     func,
     select,
 )
@@ -16,20 +18,36 @@ from sqlalchemy.orm import Mapped, aliased, mapped_column
 from sqlalchemy.orm import Session as DBSession
 
 from periscool.db.models.base import Base
+from periscool.db.models.students import name_key
 
 
 class Activity(Base):
     __tablename__ = "activities"
+    __table_args__ = (
+        UniqueConstraint("year_id", "id", name="uq_activity_year_id"),
+        UniqueConstraint("year_id", "name_key", name="uq_activity_year_name"),
+        CheckConstraint("duration > 0", name="ck_activity_duration"),
+    )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(100))
+    name_key: Mapped[str] = mapped_column(String(300))
+    year_id: Mapped[int] = mapped_column(ForeignKey("scholar_years.id"))
     duration: Mapped[int] = mapped_column(Integer)  # in minutes
+
+
+@event.listens_for(Activity, "before_insert")
+@event.listens_for(Activity, "before_update")
+def normalize_activity_name(mapper, connection, activity: Activity) -> None:
+    activity.name = activity.name.strip()
+    activity.name_key = name_key(activity.name)
 
 
 class ScholarYear(Base):
     __tablename__ = "scholar_years"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class ScholarPeriod(Base):
@@ -88,6 +106,11 @@ class ActivityAvailability(Base):
     # available activities for every scholar period and weekdays (depending on instructors'availability)
     __tablename__ = "activity_availability"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["year_id", "activity_id"],
+            ["activities.year_id", "activities.id"],
+            name="fk_activity_availability_year",
+        ),
         CheckConstraint(
             "weekday IN (0, 1, 3, 4)", name="ck_activity_availability_weekday"
         ),

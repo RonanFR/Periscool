@@ -109,10 +109,9 @@ def _token_hash(token: str) -> str:
 
 def create_student_form_link(session: Session, student_id: UUID) -> str:
     """Create the child's link for the active year and return its raw token once."""
+    year_id = _active_year_for_link_management(session)
     if session.get(Student, student_id) is None:
         raise StudentFormNotFound
-
-    year_id = _active_year_for_link_management(session)
     now = utc_now()
     session.execute(
         update(StudentFormLink)
@@ -150,10 +149,10 @@ def revoke_student_form_link(session: Session, student_id: UUID) -> int:
     return result.rowcount or 0
 
 
-def _lock_form_settings(session: Session) -> StudentFormSettings | None:
+def _lock_form_settings(session: Session, year_id: int) -> StudentFormSettings | None:
     return session.scalar(
         select(StudentFormSettings)
-        .where(StudentFormSettings.id == 1)
+        .where(StudentFormSettings.year_id == year_id)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
@@ -167,33 +166,53 @@ def _active_year_for_link_management(session: Session) -> int:
 
 
 def set_form_editing_enabled(session: Session, enabled: bool) -> None:
-    settings = _lock_form_settings(session)
+    year_id = _active_year_for_link_management(session)
+    settings = _lock_form_settings(session, year_id)
     if settings is None:
-        session.add(StudentFormSettings(id=1, form_editing_enabled=enabled))
+        session.add(StudentFormSettings(year_id=year_id, form_editing_enabled=enabled))
     else:
         settings.form_editing_enabled = enabled
     session.flush()
 
 
 def load_student_form(session: Session, token: str) -> StudentFormData:
+    active_year = get_active_school_year(session, for_update=True)
     link = _active_link(session, token)
     year_id = link.year_id
-    student = session.get(Student, link.student_id)
+    if active_year != year_id:
+        raise StudentFormYearInactive
+    return _load_answers(session, link.student_id, year_id, link.id)
+
+
+def load_admin_student_form(
+    session: Session, student_id: UUID, year_id: int
+) -> StudentFormData:
+    get_active_school_year(session, for_update=True)
+    return _load_answers(session, student_id, year_id)
+
+
+def _load_answers(
+    session: Session,
+    student_id: UUID,
+    year_id: int,
+    link_id: UUID | None = None,
+) -> StudentFormData:
+    student = session.scalar(
+        select(Student).where(Student.id == student_id).with_for_update()
+    )
     if student is None:
         raise StudentFormNotFound
 
-    if get_active_school_year(session) != year_id:
-        raise StudentFormYearInactive
     if session.get(ScholarYear, year_id) is None:
         raise StudentFormYearInactive
 
-    settings = session.get(StudentFormSettings, 1)
+    settings = session.get(StudentFormSettings, year_id)
     editing_enabled = bool(settings and settings.form_editing_enabled)
     csrf_token: str | None = None
-    revision = session.get(StudentFormRevision, (link.student_id, year_id))
+    revision = session.get(StudentFormRevision, (student_id, year_id))
     if revision is None:
         revision = StudentFormRevision(
-            student_id=link.student_id, year_id=year_id, version=0
+            student_id=student_id, year_id=year_id, version=0
         )
         session.add(revision)
         session.flush()
@@ -206,7 +225,7 @@ def load_student_form(session: Session, token: str) -> StudentFormData:
         preference.activity_id: preference.rank
         for preference in session.scalars(
             select(ActivityPreference).where(
-                ActivityPreference.student_id == link.student_id,
+                ActivityPreference.student_id == student_id,
                 ActivityPreference.year_id == year_id,
             )
         )
@@ -214,7 +233,9 @@ def load_student_form(session: Session, token: str) -> StudentFormData:
     activities = [
         ActivityChoice(activity.id, activity.name, ranks.get(activity.id))
         for activity in session.scalars(
-            select(Activity).order_by(Activity.name, Activity.id)
+            select(Activity)
+            .where(Activity.year_id == year_id)
+            .order_by(Activity.name, Activity.id)
         )
     ]
 
@@ -239,7 +260,7 @@ def load_student_form(session: Session, token: str) -> StudentFormData:
         (row.scholar_period_id, row.weekday): row.available
         for row in session.scalars(
             select(WeekdayAvailability).where(
-                WeekdayAvailability.student_id == link.student_id,
+                WeekdayAvailability.student_id == student_id,
                 WeekdayAvailability.year_id == year_id,
             )
         )
@@ -247,9 +268,7 @@ def load_student_form(session: Session, token: str) -> StudentFormData:
     baselines = {
         row.weekday: row.attending
         for row in session.scalars(
-            select(CanteenAttendance).where(
-                CanteenAttendance.student_id == link.student_id
-            )
+            select(CanteenAttendance).where(CanteenAttendance.student_id == student_id)
         )
     }
     availability_info = [
@@ -264,8 +283,8 @@ def load_student_form(session: Session, token: str) -> StudentFormData:
         for weekday, weekday_name in WEEKDAYS
     ]
 
-    if editing_enabled:
-        csrf_token = _issue_csrf_token(session, link.id)
+    if editing_enabled and link_id is not None:
+        csrf_token = _issue_csrf_token(session, link_id)
 
     return StudentFormData(
         student_name=f"{student.first_name} {student.last_name}",
@@ -288,20 +307,70 @@ def save_student_form(
     activity_ranks: dict[UUID, int],
     availability: dict[tuple[int, int], AvailabilityValue],
 ) -> int:
+    active_year = get_active_school_year(session, for_update=True)
     link = _active_link(session, token)
     year_id = link.year_id
-    if get_active_school_year(session, for_update=True) != year_id:
+    if active_year != year_id:
         raise StudentFormYearInactive
-    settings = _lock_form_settings(session)
+    settings = _lock_form_settings(session, year_id)
     if settings is None or not settings.form_editing_enabled:
         raise StudentFormEditingDisabled
-    if expected_version < 0:
-        raise StudentFormValidationError("La version du formulaire est invalide.")
-
     if session.get(ScholarYear, year_id) is None:
         raise StudentFormYearInactive
 
-    activity_ids = set(session.scalars(select(Activity.id)))
+    csrf_row = session.scalar(
+        select(StudentFormCsrfToken).where(
+            StudentFormCsrfToken.student_form_link_id == link.id,
+            StudentFormCsrfToken.token_hash == _token_hash(csrf_token),
+            StudentFormCsrfToken.expires_at > utc_now(),
+        )
+    )
+    if csrf_row is None:
+        raise StudentFormValidationError(
+            "Le formulaire a expiré. Rechargez-le avant d’enregistrer vos réponses."
+        )
+    session.delete(csrf_row)
+    return _save_answers(
+        session,
+        link.student_id,
+        year_id,
+        expected_version,
+        activity_ranks,
+        availability,
+    )
+
+
+def save_admin_student_form(
+    session: Session,
+    *,
+    student_id: UUID,
+    year_id: int,
+    expected_version: int,
+    activity_ranks: dict[UUID, int],
+    availability: dict[tuple[int, int], AvailabilityValue],
+) -> int:
+    if get_active_school_year(session, for_update=True) != year_id:
+        raise StudentFormYearInactive
+    return _save_answers(
+        session, student_id, year_id, expected_version, activity_ranks, availability
+    )
+
+
+def _save_answers(
+    session: Session,
+    student_id: UUID,
+    year_id: int,
+    expected_version: int,
+    activity_ranks: dict[UUID, int],
+    availability: dict[tuple[int, int], AvailabilityValue],
+) -> int:
+    if session.get(Student, student_id) is None:
+        raise StudentFormNotFound
+    if expected_version < 0:
+        raise StudentFormValidationError("La version du formulaire est invalide.")
+    activity_ids = set(
+        session.scalars(select(Activity.id).where(Activity.year_id == year_id))
+    )
     if set(activity_ranks) - activity_ids:
         raise StudentFormValidationError(
             "Une ou plusieurs activités sélectionnées ne sont pas disponibles."
@@ -324,20 +393,7 @@ def save_student_form(
         if period_id not in period_ids or weekday not in weekday_ids:
             raise StudentFormValidationError("Un choix de disponibilité est invalide.")
 
-    csrf_row = session.scalar(
-        select(StudentFormCsrfToken).where(
-            StudentFormCsrfToken.student_form_link_id == link.id,
-            StudentFormCsrfToken.token_hash == _token_hash(csrf_token),
-            StudentFormCsrfToken.expires_at > utc_now(),
-        )
-    )
-    if csrf_row is None:
-        raise StudentFormValidationError(
-            "Le formulaire a expiré. Rechargez-le avant d’enregistrer vos réponses."
-        )
-    session.delete(csrf_row)
-
-    revision = session.get(StudentFormRevision, (link.student_id, year_id))
+    revision = session.get(StudentFormRevision, (student_id, year_id))
     if revision is None or revision.version != expected_version:
         raise StudentFormStaleSubmission(
             "Le formulaire a été modifié depuis son ouverture. Rechargez-le avant d’enregistrer vos réponses."
@@ -346,7 +402,7 @@ def save_student_form(
     result = session.execute(
         update(StudentFormRevision)
         .where(
-            StudentFormRevision.student_id == link.student_id,
+            StudentFormRevision.student_id == student_id,
             StudentFormRevision.year_id == year_id,
             StudentFormRevision.version == expected_version,
         )
@@ -359,19 +415,19 @@ def save_student_form(
 
     session.execute(
         delete(ActivityPreference).where(
-            ActivityPreference.student_id == link.student_id,
+            ActivityPreference.student_id == student_id,
             ActivityPreference.year_id == year_id,
         )
     )
     session.execute(
         delete(WeekdayAvailability).where(
-            WeekdayAvailability.student_id == link.student_id,
+            WeekdayAvailability.student_id == student_id,
             WeekdayAvailability.year_id == year_id,
         )
     )
     session.add_all(
         ActivityPreference(
-            student_id=link.student_id,
+            student_id=student_id,
             year_id=year_id,
             activity_id=activity_id,
             rank=rank,
@@ -380,7 +436,7 @@ def save_student_form(
     )
     session.add_all(
         WeekdayAvailability(
-            student_id=link.student_id,
+            student_id=student_id,
             year_id=year_id,
             scholar_period_id=period_id,
             weekday=weekday,

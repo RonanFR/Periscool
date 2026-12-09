@@ -19,6 +19,11 @@ from periscool.db.models.base import Base
 class ActivityPreference(Base):
     __tablename__ = "activity_preferences"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["year_id", "activity_id"],
+            ["activities.year_id", "activities.id"],
+            name="fk_activity_preference_year",
+        ),
         UniqueConstraint(
             "student_id", "year_id", "rank", name="uq_student_activity_rank"
         ),
