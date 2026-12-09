@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from periscool.db.models.activities import (
@@ -98,6 +98,33 @@ class FormInputs(HTMLParser):
             attrs.get("type") == "radio" and "checked" in attrs
         ):
             self.values[attrs["name"]] = attrs.get("value", "")
+
+
+def test_submission_with_missing_school_year_reports_unavailable(monkeypatch):
+    engine, sessions, _, _, token = create_form_app()
+    try:
+        with TestClient(create_app(sessions)) as client:
+            page = client.get(f"/forms/{token}")
+            csrf_token = csrf_from(page.text)
+            original_get = Session.get
+
+            def get_without_year(session, entity, ident, **kwargs):
+                if entity is ScholarYear and ident == 2025:
+                    return None
+                return original_get(session, entity, ident, **kwargs)
+
+            monkeypatch.setattr(Session, "get", get_without_year)
+            response = client.post(
+                f"/forms/{token}",
+                content=urlencode({"version": "0", "_csrf": csrf_token}),
+                headers={"content-type": "application/x-www-form-urlencoded"},
+            )
+            assert response.status_code == 404
+            assert response.json()["detail"] == (
+                "Cette année scolaire n’est pas actuellement accessible."
+            )
+    finally:
+        engine.dispose()
 
 
 def test_availability_defaults_and_unchanged_submission():

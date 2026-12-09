@@ -299,7 +299,7 @@ def save_student_form(
         raise StudentFormValidationError("La version du formulaire est invalide.")
 
     if session.get(ScholarYear, year_id) is None:
-        raise StudentFormValidationError("Choisissez une année scolaire configurée.")
+        raise StudentFormYearInactive
 
     activity_ids = set(session.scalars(select(Activity.id)))
     if set(activity_ranks) - activity_ids:
