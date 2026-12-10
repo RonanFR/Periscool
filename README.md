@@ -18,10 +18,11 @@ Make and [uv](https://docs.astral.sh/uv/), and are grouped under `make/`.
 - `make db-upgrade` applies migrations, `make db-current` shows the current
   database revision, and `make db-history` lists migration history. Set
   `DATABASE_URL` as described below before commands that connect to the database.
-- `make launch-app` starts the app using `config/dev.env` by default. Set
-  `ENV` to another config-file path to use different settings.
-- `make launch-cockpit` starts the French Taipy administrator interface on
-  `http://127.0.0.1:5000`; start the API separately with `make launch-app`.
+- `make launch-app` starts the student-form app and authenticated admin
+  cockpit using `config/dev.env` by default. Set `ENV` to another config-file
+  path to use different settings.
+- `make launch-cockpit` starts only the French Taipy administrator interface
+  on `http://127.0.0.1:5000`; use it when the API is already running.
 
 ## Local development with Docker Compose
 
@@ -185,7 +186,12 @@ password and revokes existing sessions. To disable access:
 uv run periscool admin-account admin --disable
 ```
 
-Start the API, then in a separate terminal start the cockpit:
+Provision an administrator account before logging in. `make launch-app` starts
+both the API (`http://127.0.0.1:8000`) and the cockpit
+(`http://127.0.0.1:5000`). For local development, it generates a temporary
+cockpit signing secret if `PERISCOOL_COCKPIT_SECRET` is unset; set that variable
+explicitly when you need a stable secret across restarts. To run only the
+cockpit separately, start the API first and set a secret:
 
 ```sh
 export PERISCOOL_COCKPIT_SECRET="$(uv run python -c 'import secrets; print(secrets.token_urlsafe(48))')"
@@ -210,6 +216,10 @@ after eight hours. Failed logins are bounded per account and source address;
 the source-address limiter is process-local. Use a single API process for this
 initial deployment. The cockpit deliberately supports the tested Taipy 4.1
 minor series; retest HTTP/WebSocket isolation before upgrading.
+
+In the student list, click a row to select it, choose a year, and click
+“Ouvrir l’élève sélectionné”. Click a selected row again to deselect it.
+Multiple rows can be selected for deletion, but only one can be opened.
 
 To test a parent form from an empty database:
 

@@ -22,4 +22,4 @@ help:
 		'  db-upgrade    Apply Alembic migrations through head' \
 		'  db-current    Show the current database revision' \
 		'  db-history    Show Alembic migration history' \
-		'  launch-app    Start the app using ENV config (default: config/dev.env)'
+		'  launch-app    Start the app and authenticated admin cockpit using ENV config'

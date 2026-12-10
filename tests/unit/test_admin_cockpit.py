@@ -1,13 +1,18 @@
+import json
 import re
+from types import SimpleNamespace
 from uuid import UUID
+from xml.etree import ElementTree
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from flask import g
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from taipy.gui.utils import _getscopeattr
 
 from periscool.db.models.activities import Activity, ScholarPeriod, ScholarYear
 from periscool.db.models.admin import AdminAccount, AdminSession
@@ -26,6 +31,7 @@ from periscool.services.student_forms import (
     StudentFormValidationError,
     create_student_form_link,
 )
+from periscool.web import admin_cockpit
 from periscool.web.admin_api import _login_attempts
 from periscool.web.cockpit_transport import (
     COOKIE,
@@ -406,6 +412,224 @@ def mock_transport(request):
     return httpx.Response(401, json={"detail": "Connectez-vous."})
 
 
+def test_guarded_table_callbacks_receive_taipy_arguments(monkeypatch):
+    gui = AuthenticatedGui("Test")
+    state = SimpleNamespace(
+        configurable=True,
+        activities={"id": ["art", "music"], "nom": ["Art", "Music"], "duree": [60, 45]},
+    )
+    monkeypatch.setattr(gui, "_Gui__state", state)
+    gui._call_function_with_state(
+        admin_cockpit.edit_cell,
+        ["activities", {"col": "duree", "index": 0, "value": 90}],
+    )
+    assert state.activities["duree"] == [90, 45]
+    gui._call_function_with_state(
+        admin_cockpit.remove_activity, ["activities", {"index": 1}]
+    )
+    assert state.activities == {"id": ["art"], "nom": ["Art"], "duree": [90]}
+
+
+def test_student_rows_can_be_selected_opened_and_deselected(cockpit, monkeypatch):
+    client, _ = cockpit
+    first_id = student(client)
+    second_id = client.post(
+        "/api/admin/students",
+        json={"first_name": "Zoé", "last_name": "Example", "class_name": "CE1"},
+    ).json()["id"]
+
+    def call_api(method, path, body=None):
+        response = client.request(method, "/api/admin" + path, json=body)
+        response.raise_for_status()
+        return response.json()
+
+    monkeypatch.setattr(admin_cockpit, "api", call_api)
+    gui = AuthenticatedGui(admin_cockpit.build_page())
+    gui._set_frame(admin_cockpit.MODULE_FRAME)
+    gui.run(run_server=False, single_client=False)
+    with (
+        gui.get_flask_app().test_request_context("/?client_id=selection-test"),
+        gui._set_locals_context(admin_cockpit.__name__),
+    ):
+        g.client_id = "selection-test"
+        gui._bindings()._get_or_create_scope(g.client_id)
+        page = gui._get_page(gui._get_root_page_name())
+        page.render(gui)
+        tables = [
+            ElementTree.fromstring(tag[:-1] + "/>").attrib
+            for tag in re.findall(r"<Table\b[^>]*>", page._rendered_jsx)
+        ]
+        assert any(table.get("onAction") == "select_student" for table in tables)
+
+        state = gui._Gui__state
+        admin_cockpit.initialize(state)
+        first = state.students["id"].index(first_id)
+        second = state.students["id"].index(second_id)
+        gui._call_function_with_state(
+            admin_cockpit.select_student, ["students", {"index": first}]
+        )
+        assert state.selection == [first]
+        gui._call_function_with_state(admin_cockpit.open_student, ["button", {}])
+        assert state.student_id == first_id
+        assert state.first_name == "Élodie"
+
+        state.delete_ticket = "previous-preview"
+        gui._call_function_with_state(
+            admin_cockpit.select_student, ["students", {"index": second}]
+        )
+        assert state.selection == [first, second]
+        assert state.delete_ticket == ""
+        gui._call_function_with_state(
+            admin_cockpit.select_student, ["students", {"index": first}]
+        )
+        assert state.selection == [second]
+
+
+def test_open_student_explains_missing_selection_or_year(monkeypatch):
+    notifications = []
+    monkeypatch.setattr(
+        admin_cockpit,
+        "notify",
+        lambda state, level, message: notifications.append((level, message)),
+    )
+    state = SimpleNamespace(selection=[], selected_year="")
+    admin_cockpit.open_student(state)
+    state.selection = [0, 1]
+    admin_cockpit.open_student(state)
+    state.selection = [0]
+    admin_cockpit.open_student(state)
+    assert notifications == [
+        ("error", "Cliquez sur un seul élève dans la liste."),
+        ("error", "Cliquez sur un seul élève dans la liste."),
+        ("error", "Sélectionnez une année."),
+    ]
+
+
+def test_configuration_tables_keep_text_types_and_values_after_save(
+    cockpit, monkeypatch
+):
+    client, _ = cockpit
+
+    def call_api(method, path, body=None):
+        response = client.request(method, "/api/admin" + path, json=body)
+        response.raise_for_status()
+        return response.json()
+
+    monkeypatch.setattr(admin_cockpit, "api", call_api)
+    gui = AuthenticatedGui(admin_cockpit.build_page())
+    gui._set_frame(admin_cockpit.MODULE_FRAME)
+    gui.run(run_server=False, single_client=False)
+    with (
+        gui.get_flask_app().test_request_context("/?client_id=configuration-test"),
+        gui._set_locals_context(admin_cockpit.__name__),
+    ):
+        g.client_id = "configuration-test"
+        gui._bindings()._get_or_create_scope(g.client_id)
+        page = gui._get_page(gui._get_root_page_name())
+        page.render(gui)
+        tables = [
+            ElementTree.fromstring(tag[:-1] + "/>").attrib
+            for tag in re.findall(r"<Table\b[^>]*>", page._rendered_jsx)
+        ]
+
+        def table_columns(column):
+            table = next(
+                table
+                for table in tables
+                if table.get("onEdit") == "edit_cell"
+                and column in json.loads(table["defaultColumns"])
+            )
+            if "columns" in table:
+                return json.loads(_getscopeattr(gui, table["columns"][2:-2]))
+            return json.loads(table["defaultColumns"])
+
+        state = gui._Gui__state
+        state.selected_year = state.active_year = "2026"
+        admin_cockpit.refresh_year(state)
+        admin_cockpit.add_activity(state)
+        assert table_columns("debut")["debut"]["type"] == "object"
+        assert table_columns("fin")["fin"]["type"] == "object"
+        assert table_columns("nom")["nom"]["type"] == "object"
+        assert table_columns("duree")["duree"]["type"] == "int"
+        for table, column, index, value in (
+            ("periods", "debut", 0, "2026-09-01"),
+            ("periods", "fin", 0, "2026-12-18"),
+            ("activities", "nom", 1, "Chess club"),
+            ("activities", "duree", 1, 90),
+        ):
+            gui._call_function_with_state(
+                admin_cockpit.edit_cell,
+                [table, {"col": column, "index": index, "value": value}],
+            )
+        gui._call_function_with_state(admin_cockpit.save_configuration)
+        saved = client.get("/api/admin/years/2026").json()
+        assert saved["periods"] == [
+            {"id": 1, "debut": "2026-09-01", "fin": "2026-12-18"}
+        ]
+        assert state.periods["debut"] == ["2026-09-01"]
+        assert state.periods["fin"] == ["2026-12-18"]
+        assert state.activities["nom"] == ["Art", "Chess club"]
+        assert state.activities["duree"] == [60, 90]
+        assert saved["activities"][1]["nom"] == "Chess club"
+        assert table_columns("debut")["debut"]["type"] == "object"
+        assert table_columns("nom")["nom"]["type"] == "object"
+
+
+def test_guarded_button_callback_ignores_taipy_event_arguments(monkeypatch):
+    gui = AuthenticatedGui("Test")
+    state = SimpleNamespace(activities={"id": [], "nom": [], "duree": []})
+    monkeypatch.setattr(gui, "_Gui__state", state)
+    gui._call_function_with_state(admin_cockpit.add_activity, ["button", {}])
+    assert state.activities["duree"] == [60]
+
+
+def test_guarded_table_callback_reports_validation_errors(monkeypatch):
+    gui = AuthenticatedGui("Test")
+    state = SimpleNamespace(configurable=False)
+    monkeypatch.setattr(gui, "_Gui__state", state)
+    notifications = []
+    monkeypatch.setattr(
+        admin_cockpit,
+        "notify",
+        lambda state, level, message: notifications.append((level, message)),
+    )
+    gui._call_function_with_state(
+        admin_cockpit.edit_cell,
+        ["activities", {"col": "duree", "index": 0, "value": 90}],
+    )
+    assert notifications == [
+        ("error", "La configuration de cette année est en consultation uniquement.")
+    ]
+
+
+@pytest.mark.parametrize(
+    "path", ["/imports/classes/2026", "/imports/cantine/2026", "/logout"]
+)
+def test_transport_recreates_missing_csrf_session_for_authenticated_forms(path):
+    with httpx.Client(
+        base_url="http://api", transport=httpx.MockTransport(mock_transport)
+    ) as client:
+        app = create_transport(
+            client, secret="x" * 32, origin="http://127.0.0.1:5000", secure=False
+        )
+        browser = app.test_client()
+        browser.set_cookie(COOKIE, "session-one")
+        page = browser.get(path)
+        assert page.status_code == 200
+        csrf = re.search(r'name="csrf" value="([^"]+)"', page.text).group(1)
+        assert csrf
+        assert csrf in browser.get(path).text
+        assert browser.post(path).status_code == 403
+        assert browser.post(path, data={"csrf": "invalid"}).status_code == 403
+        response = browser.post(path, data={"csrf": csrf})
+        if path == "/logout":
+            assert response.status_code == 302
+            assert response.headers["Location"] == "/login"
+        else:
+            assert response.status_code == 422
+            assert "Sélectionnez un fichier CSV." in response.text
+
+
 def test_transport_requires_cookie_origin_and_owns_http_scope():
     with httpx.Client(
         base_url="http://api", transport=httpx.MockTransport(mock_transport)
@@ -444,6 +668,46 @@ def test_transport_requires_cookie_origin_and_owns_http_scope():
         assert browser.post("/logout").status_code == 403
 
 
+@pytest.mark.parametrize(
+    "stored_id",
+    ["", "20261210141946000000-0.123", client_scope("session-two")],
+)
+def test_websocket_handshake_replaces_stored_id_with_authenticated_scope(
+    monkeypatch, stored_id
+):
+    with httpx.Client(
+        base_url="http://api", transport=httpx.MockTransport(mock_transport)
+    ) as client:
+        app = create_transport(
+            client, secret="x" * 32, origin="http://127.0.0.1:5000", secure=False
+        )
+        gui = AuthenticatedGui("Test", flask=app)
+        gui.api_client = client
+        gui.origin = "http://127.0.0.1:5000"
+        delivered = []
+        sent_ids = []
+        monkeypatch.setattr(
+            "taipy.gui.Gui._manage_message",
+            lambda self, kind, message: delivered.append((kind, message)),
+        )
+        monkeypatch.setattr(gui, "_send_ws_id", sent_ids.append)
+        message = {
+            "type": "ID",
+            "name": "TaipyClientId",
+            "client_id": stored_id,
+            "payload": stored_id,
+            "ack_id": "handshake-ack",
+        }
+        with app.test_request_context(headers={"Cookie": COOKIE + "=session-one"}):
+            gui._manage_message("ID", message)
+        expected = client_scope("session-one")
+        assert delivered == [
+            ("ID", {**message, "client_id": expected, "payload": expected})
+        ]
+        assert sent_ids == [expected]
+        assert message["client_id"] == stored_id
+
+
 def test_websocket_rejects_another_clients_scope_and_missing_credentials(monkeypatch):
     with httpx.Client(
         base_url="http://api", transport=httpx.MockTransport(mock_transport)
@@ -476,4 +740,6 @@ def test_websocket_rejects_another_clients_scope_and_missing_credentials(monkeyp
             gui._manage_message(
                 "U", {"client_id": client_scope("session-one"), "payload": {}}
             )
+        with app.test_request_context(), pytest.raises(ApiError):
+            gui._manage_message("ID", {"client_id": "", "payload": ""})
         assert len(delivered) == 1

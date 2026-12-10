@@ -115,11 +115,12 @@ class AuthenticatedGui(Gui):
         check_origin(request.headers.get("Origin"), request.environ["periscool.origin"])
         api("GET", "/me")
         token = request.cookies.get(COOKIE, "")
-        expected = verify_client_id(message.get("client_id"), token)
         if msg_type == "ID":
-            verify_client_id(message.get("payload"), token)
+            # Taipy reuses localStorage IDs, including those from previous logins.
+            expected = client_scope(token)
             message = {**message, "payload": expected}
         else:
+            expected = verify_client_id(message.get("client_id"), token)
             if not message.get("client_id"):
                 abort(403)
         super()._manage_message(msg_type, {**message, "client_id": expected})
@@ -189,6 +190,7 @@ def create_transport(
             ]
         )
         g.client_id = expected
+        session.setdefault("csrf", secrets.token_urlsafe(32))
         if request.method not in ("GET", "HEAD", "OPTIONS") and request.path.startswith(
             ("/imports/", "/logout")
         ):

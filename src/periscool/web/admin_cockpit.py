@@ -76,9 +76,12 @@ def rows(data, names: list[str]) -> list[dict]:
 
 def guarded(function):
     @wraps(function)
-    def callback(state: State, *args):
+    def callback(
+        state: State, var_name: str | None = None, payload: dict | None = None
+    ):
         try:
-            function(state, *args)
+            # Taipy 4.1 dispatches by __code__.co_argcount, not the wrapped signature.
+            function(*(state, var_name, payload)[: function.__code__.co_argcount])
         except (ApiError, ValueError) as error:
             notify(state, "error", str(error))
 
@@ -226,9 +229,27 @@ def load_detail(state: State):
 
 
 @guarded
+def select_student(state: State, var_name: str, payload: dict):
+    index = int(payload["index"])
+    if not 0 <= index < len(state.students["id"]):
+        raise ValueError("Élève introuvable ; actualisez la liste.")
+    selected = list(state.selection)
+    if index in selected:
+        selected.remove(index)
+    else:
+        selected.append(index)
+    state.selection = selected
+    state.delete_ticket = ""
+    state.delete_message = ""
+    state.confirm_delete = False
+
+
+@guarded
 def open_student(state: State):
-    if len(state.selection) != 1 or not state.selected_year:
-        raise ValueError("Sélectionnez un seul élève et une année.")
+    if len(state.selection) != 1:
+        raise ValueError("Cliquez sur un seul élève dans la liste.")
+    if not state.selected_year:
+        raise ValueError("Sélectionnez une année.")
     state.student_id = state.students["id"][state.selection[0]]
     load_detail(state)
 
@@ -510,12 +531,16 @@ def build_page():
                         label="Classe",
                         on_change=on_filter,
                     )
+                    tgb.text(
+                        "Cliquez sur un élève pour le sélectionner ; cliquez à nouveau pour le désélectionner."
+                    )
                     tgb.table(
                         data="{students}",
+                        rebuild=True,
                         columns={"prenom": {"title": "Prénom"}, "nom": {"title": "Nom"}, "classe": {"title": "Classe"}},
                         editable=False,
                         selected="{selection}",
-                        use_checkbox=True,
+                        on_action=select_student,
                         show_all=True,
                     )
                     tgb.button("Ouvrir l’élève sélectionné", on_action=open_student)
@@ -576,6 +601,7 @@ def build_page():
                     )
                     tgb.table(
                         data="{rankings}",
+                        rebuild=True,
                         columns={"activite": {"title": "Activité", "editable": False}, "rang": {"title": "Rang"}},
                         editable="{is_active}",
                         on_edit=edit_cell,
@@ -586,6 +612,7 @@ def build_page():
                     )
                     tgb.table(
                         data="{overrides}",
+                        rebuild=True,
                         columns={"periode": {"title": "Période", "editable": False}, "jour": {"title": "Jour (0/1/3/4)", "editable": False}, "valeur": {"title": "Dérogation"}, "base": {"title": "Cantine", "editable": False}, "effective": {"title": "Disponibilité", "editable": False}},
                         editable="{is_active}",
                         on_edit=edit_cell,
@@ -617,6 +644,7 @@ def build_page():
                     )
                     tgb.table(
                         data="{periods}", editable="{configurable}", on_edit=edit_cell,
+                        rebuild=True,
                         columns={"id": {"title": "Période", "editable": False}, "debut": {"title": "Début (AAAA-MM-JJ)"}, "fin": {"title": "Fin (AAAA-MM-JJ)"}},
                         show_all=True,
                     )
@@ -632,6 +660,7 @@ def build_page():
                     )
                     tgb.table(
                         data="{activities}",
+                        rebuild=True,
                         columns={"nom": {"title": "Activité"}, "duree": {"title": "Durée (minutes)"}},
                         editable="{configurable}",
                         on_edit=edit_cell,

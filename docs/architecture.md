@@ -144,6 +144,18 @@ Taipy accesses state. The supported Taipy minor version is constrained, and
 upgrades require transport-isolation regression tests. Browser forms have CSRF
 tokens; allowed browser/WebSocket origins are explicit. API bearer tokens are
 supplied by the Taipy server, not stored in bound UI variables.
+During the initial WebSocket identification, replace Taipy's browser-stored
+identifier with the authenticated cookie's scope, so a previous login's cached
+identifier cannot block a new session. Subsequent messages and HTTP requests
+still reject identifiers belonging to another session.
+If Flask's signed session is missing while the administrator cookie remains
+valid, initialize a new CSRF token before rendering forms; form submissions
+still require that token. Taipy callback wrappers must expose explicit event
+parameters because Taipy 4.1 dispatches using the wrapper's positional argument
+count rather than its decorated signature.
+Cockpit tables rebuild their column metadata when bound data changes: empty
+list columns initially infer numeric types, which must not persist when text
+such as ISO dates, names, or availability labels is loaded.
 
 Use HTTPS, appropriate CSRF protection for browser submissions, and
 secrets supplied outside source control and container images.
